@@ -161,6 +161,7 @@ const fr = {
 
   "appearance.intro": "Palette de couleurs de l'interface. Elle s'applique tout de suite.",
   "art.title": "Jaquettes",
+  "brand.tagline": "Chronique de tes sauvegardes",
   "art.help": "Les images viennent du cache local, puis de la bibliothèque Steam de la machine, puis des fournisseurs de Métadonnées dans leur ordre. Chaque image trouvée est gardée dans ~/.cache/ludusavi-ui.",
   "art.keyLabel": "Clé d'API SteamGridDB",
   "art.keyPlaceholder": "Clé d'API SteamGridDB (facultative)",
@@ -492,6 +493,7 @@ const en = {
 
   "appearance.intro": "The interface's color palette. It applies right away.",
   "art.title": "Cover art",
+  "brand.tagline": "The chronicle of your saves",
   "art.help": "Images come from the local cache, then this machine's Steam library, then the Metadata providers in their order. Every image found is kept in ~/.cache/ludusavi-ui.",
   "art.keyLabel": "SteamGridDB API key",
   "art.keyPlaceholder": "SteamGridDB API key (optional)",

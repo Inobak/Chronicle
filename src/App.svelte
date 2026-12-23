@@ -4,6 +4,7 @@
   import { applyTheme } from "./lib/themes.js";
   import { api, buildGames, formatBytes, relative, shortPath } from "./lib/api.js";
   import { i18n, setLanguage, t } from "./lib/i18n.svelte.js";
+  import logo from "./assets/logo.png";
   import Cover from "./lib/Cover.svelte";
   import Icon from "./lib/Icon.svelte";
   import GameDetail from "./lib/GameDetail.svelte";
@@ -303,7 +304,7 @@
   <aside aria-label={t("aside.label")}>
     <div class="top">
       <div class="brand-row">
-        <button class="brand" onclick={() => (view = "games")}>Chronicle</button>
+        <button class="brand" onclick={() => (view = "games")}><img src={logo} alt="" width="76" height="76" /><span class="brand-name">Chronicle<small>{t("brand.tagline")}</small></span></button>
         <div class="menu-wrap">
           <button
             class="gear"
@@ -466,7 +467,10 @@
   aside { width: 330px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .top { padding: 18px 18px 12px; display: flex; flex-direction: column; gap: 14px; }
   .brand-row { display: flex; align-items: center; justify-content: space-between; }
-  .brand { font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: -0.01em; padding: 4px 2px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; margin: -6px 0 -6px -8px; text-align: left; font-family: var(--display); font-weight: 600; font-size: 21px; letter-spacing: -0.01em; padding: 0; }
+  .brand img { filter: drop-shadow(0 4px 12px rgba(125, 211, 192, 0.18)); }
+  .brand-name { display: flex; flex-direction: column; line-height: 1.1; }
+  .brand-name small { font-family: "Inter Variable", sans-serif; font-weight: 500; font-size: 11px; letter-spacing: .02em; color: var(--muted); margin-top: 3px; }
   .menu-wrap { position: relative; }
   .gear { position: relative; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: background .12s, color .12s; }
   .gear:hover, .gear[aria-expanded="true"] { background: var(--hover); color: var(--text); }

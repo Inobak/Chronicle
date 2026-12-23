@@ -36,7 +36,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&open, &backup, &sep, &quit])?;
 
     TrayIconBuilder::with_id("main")
-        .icon(Image::from_bytes(include_bytes!("../icons/icon.png"))?)
+        .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("Chronicle")
         .menu(&menu)
         .show_menu_on_left_click(false)

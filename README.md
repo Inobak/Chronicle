@@ -1,3 +1,5 @@
+<p align="center"><img src="logo.png" width="160" alt="Chronicle"></p>
+
 # Chronicle
 
 Chronicle est un fork de [Ludusavi](https://github.com/mtkennerly/ludusavi) : une nouvelle interface de bureau, en Tauri 2 + Svelte 5, qui tient la chronique de tes sauvegardes de jeux.
