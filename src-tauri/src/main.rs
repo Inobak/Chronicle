@@ -120,15 +120,28 @@ async fn list_backups(state: tauri::State<'_, AppState>) -> CmdResult<Value> {
     .await
 }
 
-/// Aperçu de sauvegarde : ne lit que les données des jeux, n'écrit rien.
+/// Preview of a backup: only reads the games' data, writes nothing. `None`: the whole database,
+/// which is slow. Unknown names (a removed custom game) are left out.
 #[tauri::command]
-async fn scan(state: tauri::State<'_, AppState>) -> CmdResult<Value> {
+async fn scan(state: tauri::State<'_, AppState>, games: Option<Vec<String>>) -> CmdResult<Value> {
     let config = load_config()?;
     let manifest = manifest(&state, &config);
+    let games = match games {
+        None => vec![],
+        Some(names) => {
+            let known: Vec<_> = names.into_iter().filter(|x| manifest.0.contains_key(x)).collect();
+            if known.is_empty() {
+                // An empty list would mean every game to the engine.
+                return Ok(json!({ "games": {} }));
+            }
+            known
+        }
+    };
     blocking(move || {
         let mut app = Ludusavi::new(config, manifest);
         let output = app
             .back_up(parameters::BackUp {
+                games,
                 finality: Finality::Preview,
                 ..Default::default()
             })

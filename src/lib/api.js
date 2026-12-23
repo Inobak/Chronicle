@@ -4,7 +4,7 @@ import { i18n } from "./i18n.svelte.js";
 export const api = {
   config: () => invoke("get_config"),
   listBackups: () => invoke("list_backups"),
-  scan: () => invoke("scan"),
+  scan: (games = null) => invoke("scan", { games }),
   backUp: (games) => invoke("back_up", { games }),
   restore: (game, dir, backup, preview) => invoke("restore", { game, dir, backup, preview }),
   gameMeta: (games) => invoke("game_meta", { games }),

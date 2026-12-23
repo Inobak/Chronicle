@@ -78,13 +78,18 @@
   let scanId = 0;
   let lastScan = 0;
 
+  /** The latest full scan was dropped before its end, or never ran. */
+  let fullScanMissing = true;
+
   /** `quiet`: background scan, which leaves the buttons usable. Only the latest scan counts. */
   async function runScan({ quiet = false } = {}) {
     const id = ++scanId;
+    fullScanMissing = true;
     if (!quiet) scanning = true;
     try {
       const result = await api.scan();
       if (id !== scanId) return;
+      fullScanMissing = false;
       scanResult = result;
       await loadMeta();
       discover();
@@ -94,6 +99,28 @@
       if (!quiet) scanning = false;
       lastScan = Date.now();
     }
+  }
+
+  /** Scans only these games. A full scan tries the whole database (over 50,000 games), whatever
+   *  the number of installed games: it is only needed to find new ones. */
+  async function rescan(names, { quiet = false } = {}) {
+    if (!scanResult) return runScan();
+    const id = ++scanId;
+    if (!quiet) scanning = true;
+    try {
+      const result = await api.scan(names);
+      if (id !== scanId) return;
+      const others = Object.entries(scanResult.games ?? {}).filter(([name]) => !names.includes(name));
+      scanResult = { ...scanResult, games: { ...Object.fromEntries(others), ...result.games } };
+      await loadMeta();
+    } catch (e) {
+      if (!quiet) error = String(e);
+    } finally {
+      if (!quiet) scanning = false;
+      lastScan = Date.now();
+    }
+    // This took the place of a full scan that was still running: start it again.
+    if (fullScanMissing && id === scanId) runScan({ quiet: true });
   }
 
   /** The automatic backup runs outside the app: read its state and the backup list again. */
@@ -106,14 +133,14 @@
 
   /** Back on the window, maybe after a game: what is on screen may be out of date. */
   async function onFocus() {
-    if (!cfg || !scanResult || busy || scanning || restoring || Date.now() - lastScan < 30000) return;
+    if (!cfg || !scanResult || busy || scanning || restoring || Date.now() - lastScan < 10000) return;
     lastScan = Date.now();
     try {
       await refreshTimer();
     } catch (e) {
       console.warn("focus", e);
     }
-    if (!busy && !scanning) await runScan({ quiet: true });
+    if (!busy && !scanning) await rescan(games.map((g) => g.name), { quiet: true });
   }
 
   function tick() {
@@ -153,7 +180,7 @@
       unknown = unknown.filter((u) => u.id !== item.id);
       notify(t("toast.added", { name }));
       selected = name;
-      await runScan();
+      await rescan([name]);
     } catch (e) {
       notify(String(e), "warn");
     } finally {
@@ -207,7 +234,7 @@
       await loadBackups();
       now = new Date();
       busy = null; // the backup is done: do not show it as running during the rescan
-      await runScan();
+      await rescan(names);
     } catch (e) {
       notify(String(e), "warn");
     } finally {
@@ -215,10 +242,10 @@
     }
   }
 
-  async function restored(name) {
+  async function restored({ name, display }) {
     restoring = null;
-    notify(t("toast.restored", { name }));
-    await runScan();
+    notify(t("toast.restored", { name: display }));
+    await rescan([name]);
   }
 
   function open(target, section) {
@@ -319,7 +346,9 @@
   /** « Sauvegarder maintenant » depuis l'icône de notification : comme le timer, tous les jeux modifiés. */
   async function trayBackup() {
     if (busy) return;
-    await runScan();
+    // Known games first, which is quick; look for new ones only if none of them changed.
+    await rescan(games.map((g) => g.name));
+    if (!pendingBackup.length) await runScan();
     const names = pendingBackup.map((g) => g.name);
     if (names.length) await backUp(names);
     else notify(t("footer.allUpToDate"));
@@ -392,10 +421,15 @@
             class:dim={g.status.key === "absent" || g.status.key === "off"}
             onclick={() => { selected = g.name; view = "games"; }}
           >
-            <Cover steamId={g.steamId} name={g.display} class="thumb" />
+            <span class="thumb-wrap">
+              <Cover steamId={g.steamId} name={g.display} class="thumb" />
+              {#if g.status.key === "changed" || g.status.key === "new"}
+                <span class="count {g.status.key}" title={t(`status.${g.status.key}`)}>{g.changes.length > 99 ? "99+" : g.changes.length || "!"}</span>
+              {/if}
+            </span>
             <span class="row-text">
               <span class="row-title">{g.display}</span>
-              <span class="row-sub">
+              <span class="row-sub {g.status.key}">
                 {#if g.status.key === "changed" || g.status.key === "new"}
                   {t("row.files", { n: g.changes.length })} · {g.lastBackup ? relative(g.lastBackup, now) : t("row.never")}
                 {:else if g.lastBackup}
@@ -405,8 +439,6 @@
                 {/if}
               </span>
             </span>
-            {#if g.status.key === "changed"}<span class="dot changed" title={t("status.changed")}></span>{/if}
-            {#if g.status.key === "new"}<span class="dot new" title={t("status.new")}></span>{/if}
           </button>
         {/each}
       {/each}
@@ -491,7 +523,7 @@
 </div>
 
 {#if restoring}
-  <RestoreDialog game={restoring.game} entry={restoring.entry} onClose={() => (restoring = null)} onDone={() => restored(restoring.game.display)} />
+  <RestoreDialog game={restoring.game} entry={restoring.entry} onClose={() => (restoring = null)} onDone={() => restored(restoring.game)} />
 {/if}
 
 {#if busy}
@@ -544,8 +576,12 @@
   .row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-sub { font-size: 12px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
-  .dot.changed { background: var(--changed); }
-  .dot.new { background: var(--new); }
+  .thumb-wrap { position: relative; flex: none; display: flex; }
+  .count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--bg); }
+  .count.changed { background: var(--changed); color: var(--changed-ink); }
+  .count.new { background: var(--new); color: var(--new-ink); }
+  .row-sub.changed { color: var(--changed); }
+  .row-sub.new { color: var(--new); }
   .group.tone-unknown { color: var(--changed); }
   .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .scan-note { display: flex; align-items: center; gap: 8px; padding: 14px 10px; color: var(--muted); font-size: 12px; }
