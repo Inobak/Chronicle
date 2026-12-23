@@ -5,6 +5,10 @@
     <path d="M128 4 138 34 118 34Z"/><path d="M128 252 138 222 118 222Z"/>
     <path d="M4 128 34 118 34 138Z"/><path d="M252 128 222 118 222 138Z"/>
   </g>
+  <g fill="#e9a93a" stroke="#14202b" stroke-width="2" stroke-linejoin="round">
+    <g transform="rotate(45 128 128)"><path d="M128 10 136 34 120 34Z"/><path d="M128 246 136 222 120 222Z"/></g>
+    <g transform="rotate(-45 128 128)"><path d="M128 10 136 34 120 34Z"/><path d="M128 246 136 222 120 222Z"/></g>
+  </g>
   <g transform="translate(128 132) scale(1.1) translate(-128 -138)">
   <path d="M46 100 128 114 210 100 218 178 128 192 38 178Z" fill="#14202b"/>
   <path d="M50 102 128 116 206 102 213 174 128 187 43 174Z" fill="#6f42b8"/>
