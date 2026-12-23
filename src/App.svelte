@@ -164,10 +164,15 @@
     try {
       const out = await api.backUp(names);
       const failed = out?.errors?.someGamesFailed;
-      notify(failed ? t("toast.backupErrors") : names.length === 1 ? t("toast.backedUpOne", { name: names[0] }) : t("toast.backedUpMany", { n: names.length }), failed ? "warn" : "ok");
+      // The engine writes nothing when the saves are identical to the latest backup.
+      const results = Object.values(out?.games ?? {});
+      const unchanged = !failed && results.length > 0 && results.every((g) => g.change === "Same");
+      if (unchanged) notify(t("detail.nothingChanged"));
+      else notify(failed ? t("toast.backupErrors") : names.length === 1 ? t("toast.backedUpOne", { name: names[0] }) : t("toast.backedUpMany", { n: names.length }), failed ? "warn" : "ok");
       cfg = await api.config();
       await loadBackups();
       now = new Date();
+      busy = null; // the backup is done: do not show it as running during the rescan
       await runScan();
     } catch (e) {
       notify(String(e), "warn");
@@ -402,9 +407,9 @@
           <small title={cfg?.backupPath}>{shortPath(cfg?.backupPath ?? "")} · {formatBytes(totalBytes)}</small>
         </span>
       </div>
-      <button class="btn btn-primary" style="width:100%;justify-content:center" disabled={!pendingBackup.length || !!busy} onclick={() => backUp(pendingBackup.map((g) => g.name))}>
+      <button class="btn {pendingBackup.length ? 'btn-primary' : 'btn-glass'}" style="width:100%;justify-content:center" disabled={!!busy || scanning} onclick={() => (pendingBackup.length ? backUp(pendingBackup.map((g) => g.name)) : trayBackup())}>
         <Icon name="save" size={16} stroke={2.4} />
-        {pendingBackup.length ? t("footer.backUpN", { n: pendingBackup.length }) : t("footer.allUpToDate")}
+        {pendingBackup.length ? t("footer.backUpN", { n: pendingBackup.length }) : t("action.backUpNow")}
       </button>
     </footer>
   </aside>

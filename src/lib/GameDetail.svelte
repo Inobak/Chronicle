@@ -57,8 +57,8 @@
     </div>
     <h1>{game.display}</h1>
     <div class="actions">
-      {#if canBackUp}
-        <button class="btn btn-primary" disabled={busy} onclick={onBackUp}>
+      {#if canBackUp || game.status.key === "ok"}
+        <button class="btn {canBackUp ? 'btn-primary' : 'btn-glass'}" disabled={busy} onclick={onBackUp}>
           <Icon name="save" size={16} stroke={2.4} />{t("action.backUpNow")}
         </button>
       {/if}
