@@ -9,7 +9,12 @@
 //! A game can have its own interval. The system then wakes us up often enough for every
 //! interval ("tick"), and `chronicle backup --scheduled` only backs up what is due.
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
+
+use ludusavi::{report::ApiOutput, resource::config::Config};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -62,6 +67,12 @@ impl Settings {
 struct Runs {
     all: Option<i64>,
     games: BTreeMap<String, i64>,
+    /// Latest scan of the whole database.
+    full: Option<i64>,
+    /// Games found by that scan.
+    known: BTreeSet<String>,
+    /// Settings used by that scan: see `setup`.
+    setup: String,
 }
 
 /// What a scheduled backup has to process.
@@ -82,7 +93,10 @@ fn read<T: DeserializeOwned>(name: &str) -> Option<T> {
 fn write_json<T: Serialize>(name: &str, value: &T) -> CmdResult<()> {
     let path = file(name);
     std::fs::create_dir_all(path.parent().unwrap()).map_err(crate::err)?;
-    std::fs::write(path, serde_json::to_string_pretty(value).map_err(crate::err)?).map_err(crate::err)
+    // In two steps: the app and the timer never see half a file.
+    let new = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&new, serde_json::to_string_pretty(value).map_err(crate::err)?).map_err(crate::err)?;
+    std::fs::rename(new, path).map_err(crate::err)
 }
 
 const SETTINGS: &str = "schedule.json";
@@ -114,9 +128,46 @@ pub fn due(now: i64) -> Due {
     }
 }
 
+/// A full scan tries the whole database, which takes minutes of processor time: once a day is
+/// enough to find new games. In between, only the games already found are checked.
+const FULL_SCAN: i64 = 24 * 3600 - 1800;
+
+/// Settings that change which games are found.
+fn setup(config: &Config) -> String {
+    serde_json::to_string(&(&config.roots, &config.backup.filter, &config.manifest, &config.redirects)).unwrap_or_default()
+}
+
+/// Games to check now, or `None` if it is time for a full scan.
+pub fn known_games(config: &Config, now: i64) -> Option<Vec<String>> {
+    let runs: Runs = read(RUNS)?;
+    let recent = runs.full.is_some_and(|x| (0..FULL_SCAN).contains(&(now - x)));
+    if !recent || runs.setup != setup(config) {
+        return None;
+    }
+    let mut known = runs.known;
+    known.extend(config.custom_games.iter().map(|x| x.name.clone()));
+    Some(known.into_iter().collect())
+}
+
+/// Remembers the games found by a full scan.
+pub fn record_full_scan(config: &Config, output: &ApiOutput, now: i64) {
+    let mut runs: Runs = read(RUNS).unwrap_or_default();
+    runs.full = Some(now);
+    runs.known = output.games.keys().cloned().collect();
+    runs.setup = setup(config);
+    let _ = write_json(RUNS, &runs);
+}
+
+/// Interval of a game, in minutes. `None`: no automatic backup.
+pub fn interval_of(game: &str) -> Option<u32> {
+    let settings = current();
+    let minutes = settings.games.get(game).copied().unwrap_or(settings.minutes);
+    (settings.enabled && minutes != NEVER).then_some(minutes)
+}
+
 /// Remembers a scheduled backup that started at `now`.
 pub fn record(due: &Due, now: i64) {
-    let Some(settings) = read::<Settings>(SETTINGS) else { return };
+    let settings = read::<Settings>(SETTINGS).unwrap_or_default();
     let mut runs: Runs = read(RUNS).unwrap_or_default();
     runs.games.retain(|name, _| settings.games.contains_key(name));
     match due {
@@ -621,6 +672,7 @@ mod tests {
         let runs = |all: i64, fast: i64, slow: i64| Runs {
             all: Some(all * min),
             games: [("fast".to_string(), fast * min), ("slow".to_string(), slow * min)].into(),
+            ..Default::default()
         };
         let names = |x: &[&str]| x.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         // First run: everything but the game that is turned off.

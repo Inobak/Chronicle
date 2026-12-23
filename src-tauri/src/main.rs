@@ -14,6 +14,7 @@ mod providers;
 mod schedule;
 mod settings;
 mod tray;
+mod watch;
 
 use std::{
     path::{Path, PathBuf},
@@ -65,6 +66,16 @@ pub(crate) fn manifest(state: &AppState, config: &Config) -> Manifest {
         }
     }
     guard.as_ref().unwrap().clone().with_extensions(config)
+}
+
+/// Held while backups are written or restored: the window, the folder watcher and the timer (another
+/// process) must not do it at the same time. Released when the file is dropped.
+pub(crate) fn backup_lock() -> Option<std::fs::File> {
+    let dir = dirs::config_dir()?.join("ludusavi-ui");
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = std::fs::File::create(dir.join("backup.lock")).ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 fn with_backup_dir(config: &Config, dir: &StrictPath) -> Config {
@@ -138,7 +149,9 @@ async fn scan(state: tauri::State<'_, AppState>, games: Option<Vec<String>>) -> 
         }
     };
     blocking(move || {
-        let mut app = Ludusavi::new(config, manifest);
+        let now = chrono::Utc::now().timestamp();
+        let requested = (!games.is_empty()).then(|| games.clone());
+        let mut app = Ludusavi::new(config.clone(), manifest);
         let output = app
             .back_up(parameters::BackUp {
                 games,
@@ -146,6 +159,10 @@ async fn scan(state: tauri::State<'_, AppState>, games: Option<Vec<String>>) -> 
                 ..Default::default()
             })
             .map_err(api_err)?;
+        watch::update(requested.as_deref(), &output);
+        if requested.is_none() {
+            schedule::record_full_scan(&config, &output, now);
+        }
         serde_json::to_value(output).map_err(err)
     })
     .await
@@ -156,6 +173,7 @@ async fn back_up(state: tauri::State<'_, AppState>, games: Vec<String>) -> CmdRe
     let config = load_config()?;
     let manifest = manifest(&state, &config);
     blocking(move || {
+        let _lock = backup_lock();
         let mut app = Ludusavi::new(config, manifest);
         let output = app
             .back_up(parameters::BackUp {
@@ -180,6 +198,7 @@ async fn restore(
     let config = load_config()?;
     let manifest = manifest(&state, &config);
     blocking(move || {
+        let _lock = (!preview).then(backup_lock);
         let config = with_backup_dir(&config, &StrictPath::new(dir));
         let mut app = Ludusavi::new(config, manifest);
         let output = app
@@ -253,6 +272,7 @@ fn main() -> std::process::ExitCode {
         .setup(|app| {
             tray::setup(app.handle())?;
             schedule::init();
+            watch::start(app.handle().clone());
             // Lancé avec la session (`--hidden`) : on reste dans la zone de notification.
             if !std::env::args().any(|a| a == "--hidden") {
                 tray::show_main(app.handle());

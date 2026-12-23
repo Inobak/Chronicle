@@ -53,28 +53,35 @@ pub fn backup(scheduled: bool) -> ExitCode {
         }
     };
 
-    let games = match &due {
+    let original = config.clone();
+    let names = match &due {
         Due::AllExcept(except) => {
             // In memory only: the config file is not written.
             config.backup.ignored_games.extend(except.iter().cloned());
-            vec![]
+            if scheduled { schedule::known_games(&original, now) } else { None }
         }
-        Due::Only(names) => {
+        Due::Only(names) => Some(names.clone()),
+    };
+    let full = names.is_none();
+    let games = match names {
+        // For the engine, an empty list is the whole database.
+        None => vec![],
+        Some(names) => {
             // One unknown name (a removed custom game) would make the engine refuse them all.
             let known: Vec<_> = names
-                .iter()
-                .filter(|x| manifest.0.contains_key(*x) && config.is_game_enabled_for_backup(x))
-                .cloned()
+                .into_iter()
+                .filter(|x| manifest.0.contains_key(x) && config.is_game_enabled_for_backup(x))
                 .collect();
             if known.is_empty() {
                 schedule::record(&due, now);
-                println!("Nothing due");
+                println!("Nothing to check");
                 return ExitCode::SUCCESS;
             }
             known
         }
     };
 
+    let _lock = crate::backup_lock();
     let dir = config.backup.path.render();
     let mut app = Ludusavi::new(config, manifest);
     let output = match app.back_up(parameters::BackUp {
@@ -91,6 +98,9 @@ pub fn backup(scheduled: bool) -> ExitCode {
 
     if scheduled {
         schedule::record(&due, now);
+    }
+    if full {
+        schedule::record_full_scan(&original, &output, now);
     }
 
     for (name, game) in &output.games {

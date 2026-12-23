@@ -143,6 +143,30 @@
     if (!busy && !scanning) await rescan(games.map((g) => g.name), { quiet: true });
   }
 
+  // Games whose save files changed on disk, reported by the folder watcher.
+  const touched = new Set();
+  let touchedTimer = null;
+
+  function checkTouched() {
+    clearTimeout(touchedTimer);
+    if (!touched.size) return;
+    if (busy || scanning || restoring || !scanResult || fullScanMissing) {
+      touchedTimer = setTimeout(checkTouched, 2000);
+      return;
+    }
+    const names = [...touched];
+    touched.clear();
+    rescan(names, { quiet: true });
+  }
+
+  /** The watcher backed up a game by itself. */
+  async function onBackedUp(name) {
+    now = new Date();
+    if (!busy) await loadBackups().catch((e) => console.warn("backups", e));
+    touched.add(name);
+    checkTouched();
+  }
+
   function tick() {
     now = new Date();
     if (cfg?.timer?.enabled && (!nextRun || nextRun < now)) refreshTimer().catch(() => {});
@@ -358,10 +382,15 @@
     refresh();
     api.uiSettings().then((u) => u?.theme && applyTheme(u.theme)).catch(() => {});
     const unlisten = listen("tray-backup", trayBackup);
+    const unwatch = [
+      listen("saves-changed", ({ payload }) => { payload.forEach((x) => touched.add(x)); checkTouched(); }),
+      listen("game-backed-up", ({ payload }) => onBackedUp(payload)),
+    ];
     const timer = setInterval(tick, 30000);
     return () => {
       clearInterval(timer);
-      unlisten.then((f) => f());
+      clearTimeout(touchedTimer);
+      [unlisten, ...unwatch].forEach((x) => x.then((f) => f()));
     };
   });
 </script>
@@ -421,15 +450,10 @@
             class:dim={g.status.key === "absent" || g.status.key === "off"}
             onclick={() => { selected = g.name; view = "games"; }}
           >
-            <span class="thumb-wrap">
-              <Cover steamId={g.steamId} name={g.display} class="thumb" />
-              {#if g.status.key === "changed" || g.status.key === "new"}
-                <span class="count {g.status.key}" title={t(`status.${g.status.key}`)}>{g.changes.length > 99 ? "99+" : g.changes.length || "!"}</span>
-              {/if}
-            </span>
+            <Cover steamId={g.steamId} name={g.display} class="thumb" />
             <span class="row-text">
               <span class="row-title">{g.display}</span>
-              <span class="row-sub {g.status.key}">
+              <span class="row-sub">
                 {#if g.status.key === "changed" || g.status.key === "new"}
                   {t("row.files", { n: g.changes.length })} · {g.lastBackup ? relative(g.lastBackup, now) : t("row.never")}
                 {:else if g.lastBackup}
@@ -439,6 +463,9 @@
                 {/if}
               </span>
             </span>
+            {#if g.status.key === "changed" || g.status.key === "new"}
+              <span class="count" title={t(`status.${g.status.key}`)}>{g.changes.length > 99 ? "99+" : g.changes.length || "!"}</span>
+            {/if}
           </button>
         {/each}
       {/each}
@@ -576,12 +603,7 @@
   .row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-sub { font-size: 12px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
-  .thumb-wrap { position: relative; flex: none; display: flex; }
-  .count { position: absolute; top: -6px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--bg); }
-  .count.changed { background: var(--changed); color: var(--changed-ink); }
-  .count.new { background: var(--new); color: var(--new-ink); }
-  .row-sub.changed { color: var(--changed); }
-  .row-sub.new { color: var(--new); }
+  .count { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; background: var(--new); color: var(--new-ink); }
   .group.tone-unknown { color: var(--changed); }
   .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .scan-note { display: flex; align-items: center; gap: 8px; padding: 14px 10px; color: var(--muted); font-size: 12px; }

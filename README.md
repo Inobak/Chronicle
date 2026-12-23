@@ -35,6 +35,11 @@ command line and any timer that runs it.
 - **Automatic backup**: on by default, every hour, even when the window is closed. Choose
   another interval (5 minutes to 30 days) or turn it off in Settings; each game can also
   have its own interval, or be left out, on its page.
+- **Live changes**: while Chronicle is open or in the tray, it watches the save folders. A
+  game shows up as changed within seconds, and is backed up once it has stopped writing for
+  3 minutes, if its interval since the latest backup is over.
+- **Light**: the timer only checks the games found on this PC; the whole database is searched
+  for new games once a day, and each time Chronicle starts.
 - **Games grouped by state**: to back up (changed or new), up to date, backed up but
   missing from this PC, disabled.
 - **Game page**: banner, history as a timeline (including the next scheduled backup),
