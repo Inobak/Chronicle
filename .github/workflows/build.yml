@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -22,17 +25,24 @@ jobs:
       - run: npm ci
       - name: Portable executable
         run: npx tauri build --no-bundle
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chronicle-windows-portable
-          path: src-tauri/target/release/chronicle.exe
       - name: Installer (NSIS)
         shell: bash
         run: npx tauri build --bundles nsis --config '{"bundle":{"active":true}}'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chronicle-windows-installer
-          path: src-tauri/target/release/bundle/nsis/*.exe
+      # Rolling pre-release "nightly", replaced on every push to main.
+      # Release files do not count against the Actions artifact storage quota.
+      - name: Publish the nightly pre-release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist-release
+          cp src-tauri/target/release/chronicle.exe dist-release/Chronicle-windows-portable.exe
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe dist-release/Chronicle-windows-setup.exe
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly dist-release/* --prerelease --target "$GITHUB_SHA" \
+            --title "Nightly (${GITHUB_SHA::7})" \
+            --notes "Automatic Windows build of ${GITHUB_SHA::7}, not tested yet. Setup installs for the current user; the portable exe runs as is. Requires Microsoft Edge WebView2 (included in Windows 10 and 11)."
 
   linux:
     runs-on: ubuntu-24.04
@@ -54,7 +64,3 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build --no-bundle
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chronicle-linux
-          path: src-tauri/target/release/chronicle
