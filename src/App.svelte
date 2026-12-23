@@ -304,7 +304,7 @@
   <aside aria-label={t("aside.label")}>
     <div class="top">
       <div class="brand-row">
-        <button class="brand" onclick={() => (view = "games")}><img src={logo} alt="" width="76" height="76" /><span class="brand-name">Chronicle<small>{t("brand.tagline")}</small></span></button>
+        <button class="brand" onclick={() => (view = "games")}><img src={logo} alt="" width="60" height="60" /><span class="brand-name">Chronicle<small>{t("brand.tagline")}</small></span></button>
         <div class="menu-wrap">
           <button
             class="gear"
