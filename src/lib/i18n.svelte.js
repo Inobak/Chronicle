@@ -154,6 +154,8 @@ const fr = {
 
   "general.language": "Langue",
   "general.languageHelp": "Les langues autres que le français et l'anglais reprennent les traductions de Ludusavi quand elles existent.",
+  "general.autostart": "Lancer au démarrage de la session",
+  "general.autostartHelp": "Chronicle démarre caché dans la zone de notification. Clic gauche sur l'icône pour ouvrir la fenêtre, clic droit pour le menu.",
   "general.tray": "Rester dans la zone de notification",
   "general.trayHelp": "Fermer la fenêtre la réduit dans la zone de notification au lieu de quitter.",
   "general.updates": "Vérifier les mises à jour de Ludusavi",
@@ -486,6 +488,8 @@ const en = {
 
   "general.language": "Language",
   "general.languageHelp": "Languages other than English and French reuse Ludusavi's translations where they exist.",
+  "general.autostart": "Start with your session",
+  "general.autostartHelp": "Chronicle starts hidden in the system tray. Left-click the icon to open the window, right-click for the menu.",
   "general.tray": "Stay in the system tray",
   "general.trayHelp": "Closing the window keeps the app running in the tray.",
   "general.updates": "Check for Ludusavi updates",

@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod autostart;
 mod cloud;
 mod discover;
 mod meta;
@@ -271,6 +272,10 @@ fn main() {
         .manage(AppState::default())
         .setup(|app| {
             tray::setup(app.handle())?;
+            // Lancé avec la session (`--hidden`) : on reste dans la zone de notification.
+            if !std::env::args().any(|a| a == "--hidden") {
+                tray::show_main(app.handle());
+            }
             Ok(())
         })
         .on_window_event(tray::on_window_event)
@@ -282,6 +287,8 @@ fn main() {
             restore,
             game_meta,
             open_path,
+            autostart::autostart_enabled,
+            autostart::set_autostart,
             art::artwork,
             art::clear_artwork_cache,
             settings::save_config,

@@ -1,22 +1,28 @@
-//! Icône dans la zone de notification : ouvrir, sauvegarder, quitter.
-//! Fermer la fenêtre la cache au lieu de quitter si `runtime.closeToTray` est activé,
-//! comme l'option « Rester dans la zone de notification » de Ludusavi.
+//! Icône dans la zone de notification (protocole StatusNotifierItem, via `ksni`).
+//!
+//! Clic gauche : ouvre ou cache la fenêtre. Clic droit : menu (ouvrir, sauvegarder, quitter).
+//! La bibliothèque de Tauri ne transmet pas les clics sous Linux, d'où ce module à part.
+//! Fermer la fenêtre la cache au lieu de quitter si l'option est activée dans les réglages de l'interface.
 
-use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    image::Image,
-    AppHandle, Emitter, Manager, WindowEvent,
+use ksni::{
+    Icon, MenuItem, ToolTip, Tray,
+    blocking::{Handle, TrayMethods},
+    menu::StandardItem,
 };
+use tauri::{AppHandle, Emitter, Manager, WindowEvent, image::Image};
 
-fn labels() -> [&'static str; 3] {
-    let lang = crate::load_config().map(|c| serde_json::to_value(c.language).ok()).ok().flatten();
-    let fr = lang.and_then(|v| v.as_str().map(|s| s.starts_with("fr"))).unwrap_or(false);
-    if fr {
-        ["Ouvrir Ludusavi", "Sauvegarder maintenant", "Quitter"]
-    } else {
-        ["Open Ludusavi", "Back up now", "Quit"]
-    }
+struct ChronicleTray {
+    app: AppHandle,
+    fr: bool,
+    icon: Icon,
+}
+
+fn is_french() -> bool {
+    crate::load_config()
+        .ok()
+        .and_then(|c| serde_json::to_value(c.language).ok())
+        .and_then(|v| v.as_str().map(|s| s.starts_with("fr")))
+        .unwrap_or(false)
 }
 
 pub fn show_main(app: &AppHandle) {
@@ -27,40 +33,109 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let [open, backup, quit] = labels();
-    let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
-    let backup = MenuItem::with_id(app, "backup", backup, true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &backup, &sep, &quit])?;
+fn toggle_main(app: &AppHandle) {
+    match app.get_webview_window("main") {
+        Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
+            let _ = w.hide();
+        }
+        _ => show_main(app),
+    }
+}
 
-    TrayIconBuilder::with_id("main")
-        .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .tooltip("Chronicle")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show_main(app),
-            // L'interface fait la sauvegarde elle-même, pour afficher la progression et rafraîchir les statuts.
-            "backup" => {
-                let _ = app.emit("tray-backup", ());
+impl Tray for ChronicleTray {
+    // Un clic gauche appelle `activate` au lieu d'ouvrir le menu.
+    const MENU_ON_ACTIVATE: bool = false;
+
+    fn id(&self) -> String {
+        "io.github.chronicle".into()
+    }
+
+    fn title(&self) -> String {
+        "Chronicle".into()
+    }
+
+    fn icon_pixmap(&self) -> Vec<Icon> {
+        vec![self.icon.clone()]
+    }
+
+    fn tool_tip(&self) -> ToolTip {
+        ToolTip {
+            title: "Chronicle".into(),
+            description: if self.fr {
+                "Clic : ouvrir la fenêtre".into()
+            } else {
+                "Click: open the window".into()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn activate(&mut self, _x: i32, _y: i32) {
+        toggle_main(&self.app);
+    }
+
+    fn menu(&self) -> Vec<MenuItem<Self>> {
+        let (open, backup, quit) = if self.fr {
+            ("Ouvrir Chronicle", "Sauvegarder maintenant", "Quitter")
+        } else {
+            ("Open Chronicle", "Back up now", "Quit")
+        };
+        vec![
+            StandardItem {
+                label: open.into(),
+                activate: Box::new(|this: &mut Self| show_main(&this.app)),
+                ..Default::default()
             }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                let app = tray.app_handle();
-                match app.get_webview_window("main") {
-                    Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
-                        let _ = w.hide();
-                    }
-                    _ => show_main(app),
-                }
+            .into(),
+            StandardItem {
+                label: backup.into(),
+                // L'interface fait la sauvegarde elle-même, pour afficher la progression et rafraîchir les statuts.
+                activate: Box::new(|this: &mut Self| {
+                    let _ = this.app.emit("tray-backup", ());
+                }),
+                ..Default::default()
             }
-        })
-        .build(app)?;
+            .into(),
+            MenuItem::Separator,
+            StandardItem {
+                label: quit.into(),
+                activate: Box::new(|this: &mut Self| this.app.exit(0)),
+                ..Default::default()
+            }
+            .into(),
+        ]
+    }
+}
+
+/// Convertit le PNG en pixmap ARGB32 (ordre réseau) attendu par StatusNotifierItem.
+fn load_icon() -> tauri::Result<Icon> {
+    let img = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    let mut data = Vec::with_capacity(img.rgba().len());
+    for px in img.rgba().chunks_exact(4) {
+        data.extend_from_slice(&[px[3], px[0], px[1], px[2]]);
+    }
+    Ok(Icon {
+        width: img.width() as i32,
+        height: img.height() as i32,
+        data,
+    })
+}
+
+pub struct TrayHandle(#[allow(dead_code)] Handle<ChronicleTray>);
+
+pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    let tray = ChronicleTray {
+        app: app.clone(),
+        fr: is_french(),
+        icon: load_icon()?,
+    };
+    match tray.spawn() {
+        // Le handle doit rester en vie, sinon l'icône disparaît.
+        Ok(handle) => {
+            app.manage(TrayHandle(handle));
+        }
+        Err(e) => eprintln!("Zone de notification indisponible : {e}"),
+    }
     Ok(())
 }
 

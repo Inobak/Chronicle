@@ -31,6 +31,7 @@
   ];
 
   let languages = $state([]);
+  let autostart = $state(false);
   let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: true, providers: [], ignoredDiscoveries: [], igdbClientId: "", igdbClientSecret: "" });
   // Ordre conseillé, et activation par défaut d'un fournisseur apparu après coup.
   const PROVIDERS = [["steam", true], ["heroic", true], ["lutris", true], ["igdb", false], ["gog", true], ["steamgriddb", true], ["vndb", false]];
@@ -67,6 +68,7 @@
   onMount(async () => {
     navEl?.querySelector("button.active")?.focus();
     languages = await api.languages();
+    autostart = await api.autostart();
     const saved = await api.uiSettings();
     ui = { ...ui, ...saved, theme: saved?.theme || "chronologie" };
     PROVIDERS.forEach(([id, enabled], i) => {
@@ -278,6 +280,7 @@
         </div>
       </div>
       <div class="card">
+        <Toggle checked={autostart} title={t("general.autostart")} help={t("general.autostartHelp")} onchange={async (on) => { try { await api.setAutostart(on); autostart = on; } catch (e) { notify(String(e), "warn"); autostart = !on; } }} />
         <Toggle checked={ui.closeToTray} title={t("general.tray")} help={t("general.trayHelp")} onchange={(on) => { ui.closeToTray = on; saveUi(); }} />
         <Toggle bind:checked={config.release.check} title={t("general.updates")} help={t("general.updatesHelp")} />
       </div>
