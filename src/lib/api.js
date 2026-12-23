@@ -140,10 +140,7 @@ export const fullDate = (d) =>
   new Intl.DateTimeFormat(loc(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
 
 export function shortPath(p) {
-  const home = "/home/";
-  if (p?.startsWith(home)) {
-    const i = p.indexOf("/", home.length);
-    return i < 0 ? "~" : "~" + p.slice(i);
-  }
-  return p;
+  // /home/<nom>/… (Linux), /Users/<nom>/… (macOS), C:/Users/<nom>/… (Windows) → ~/…
+  const m = p?.match(/^(?:\/home|\/Users|[A-Za-z]:[\\/]Users)[\\/][^\\/]+/);
+  return m ? "~" + p.slice(m[0].length) : p;
 }

@@ -12,9 +12,36 @@
   },
   "app": {
     "windows": [
-      { "title": "Chronicle", "width": 1280, "height": 840, "minWidth": 900, "minHeight": 600, "decorations": true, "visible": false }
+      {
+        "title": "Chronicle",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 900,
+        "minHeight": 600,
+        "decorations": true,
+        "visible": false
+      }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "targets": [
+      "nsis",
+      "deb",
+      "appimage"
+    ],
+    "shortDescription": "Game save backups with a timeline UI",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
 }

@@ -60,7 +60,9 @@
       </li>
     {/each}
   </ul>
-  <p class="prefix">{t("unknown.prefix")} <code>{shortPath(item.prefix)}</code>{#if item.steamId} · Steam {item.steamId}{/if}</p>
+  {#if item.prefix}
+    <p class="prefix">{t("unknown.prefix")} <code>{shortPath(item.prefix)}</code>{#if item.steamId} · Steam {item.steamId}{/if}</p>
+  {/if}
 </div>
 
 <style>

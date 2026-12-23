@@ -1,4 +1,4 @@
-// Interface « Chronologie » pour Ludusavi.
+// Chronicle : interface chronologique pour le moteur de sauvegarde Ludusavi.
 // Toute la logique de scan, de sauvegarde et de restauration vient de la crate `ludusavi`
 // (le même code que le binaire officiel) : seule l'interface change.
 
@@ -73,6 +73,13 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T>
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
 }
 
+/// Timer systemd `ludusavi-backup.timer` (Linux). Ailleurs, pas de sauvegarde planifiée connue.
+#[cfg(not(target_os = "linux"))]
+fn systemd_timer() -> Value {
+    Value::Null
+}
+
+#[cfg(target_os = "linux")]
 fn systemd_timer() -> Value {
     let out = std::process::Command::new("systemctl")
         .args([
@@ -106,6 +113,7 @@ fn systemd_timer() -> Value {
     Value::Object(map)
 }
 
+#[cfg(target_os = "linux")]
 fn monotonic_next_elapse() -> Option<i64> {
     let out = std::process::Command::new("busctl")
         .args([
@@ -255,8 +263,17 @@ fn open_path(path: String) -> CmdResult<()> {
     } else {
         target
     };
-    std::process::Command::new("xdg-open")
-        .arg(target)
+    // L'Explorateur ne comprend pas les « / » que Ludusavi met dans ses chemins.
+    #[cfg(windows)]
+    let target = PathBuf::from(target.to_string_lossy().replace('/', "\\"));
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(&target)
         .spawn()
         .map(|_| ())
         .map_err(err)
@@ -305,5 +322,5 @@ fn main() {
             settings::check_igdb
         ])
         .run(tauri::generate_context!())
-        .expect("erreur au lancement de Ludusavi");
+        .expect("erreur au lancement de Chronicle");
 }

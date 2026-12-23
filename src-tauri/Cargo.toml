@@ -2,7 +2,7 @@
 name = "chronicle"
 version = "0.1.0"
 edition = "2024"
-description = "Chronicle : sauvegarde de parties, interface chronologique, moteur Ludusavi"
+description = "Chronicle: game save backups with a timeline UI, powered by the Ludusavi engine"
 license = "MIT"
 
 [workspace]
@@ -21,14 +21,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
-libc = "0.2"
 dirs = "5"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "json"] }
 tauri-plugin-dialog = "2"
 serde_yaml = "0.8"
 walkdir = "2.5"
 rusqlite = { version = "0.32.1", features = ["bundled"] }
+
+# Linux : icône StatusNotifierItem (D-Bus) et horloge monotone pour le timer systemd.
+[target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3.9", features = ["blocking"] }
+libc = "0.2"
 
 [profile.release]
 lto = "thin"

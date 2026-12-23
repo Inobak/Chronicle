@@ -1,5 +1,6 @@
 //! Jeux non reconnus : dossiers de sauvegarde trouvés dans les préfixes Wine/Proton
-//! qu'aucun jeu connu (manifeste ou jeu personnalisé) ne revendique.
+//! (et, sous Windows, dans le dossier de l'utilisateur) qu'aucun jeu connu
+//! (manifeste ou jeu personnalisé) ne revendique.
 //!
 //! Ludusavi ne sait sauvegarder que les jeux décrits dans son manifeste. Ici on fait
 //! l'inverse : on parcourt les emplacements de sauvegarde habituels de chaque préfixe
@@ -104,6 +105,12 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
+/// Chemin au format de Ludusavi (« / » partout), pour comparer avec ses résultats.
+fn norm(p: &Path) -> String {
+    let s = p.to_string_lossy().to_string();
+    if cfg!(windows) { s.replace('\\', "/") } else { s }
+}
+
 /// Dossiers candidats dans un préfixe, aux emplacements de sauvegarde habituels sous Windows.
 fn candidate_dirs(prefix: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
@@ -111,6 +118,17 @@ fn candidate_dirs(prefix: &Path) -> Vec<PathBuf> {
         if file_name(&user).eq_ignore_ascii_case("public") {
             continue;
         }
+        out.extend(user_dirs(&user, false));
+    }
+    out
+}
+
+/// Emplacements de sauvegarde d'un dossier utilisateur Windows. Sur un vrai Windows (`native`),
+/// Roaming, Local et la racine de Documents contiennent surtout des applications : on s'en tient
+/// aux dossiers propres aux jeux.
+fn user_dirs(user: &Path, native: bool) -> Vec<PathBuf> {
+    let mut out = vec![];
+    {
         let appdata = user.join("AppData");
         // LocalLow/<Éditeur>/<Jeu> : convention Unity.
         for company in list_dirs(&appdata.join("LocalLow")) {
@@ -124,16 +142,20 @@ fn candidate_dirs(prefix: &Path) -> Vec<PathBuf> {
                 out.extend(games);
             }
         }
-        for sub in ["Roaming", "Local"] {
-            out.extend(list_dirs(&appdata.join(sub)).into_iter().filter(|d| !is_noise(&file_name(d))));
+        if !native {
+            for sub in ["Roaming", "Local"] {
+                out.extend(list_dirs(&appdata.join(sub)).into_iter().filter(|d| !is_noise(&file_name(d))));
+            }
         }
         for docs in ["Documents", "My Documents"] {
             let docs = user.join(docs);
             out.extend(list_dirs(&docs.join("My Games")).into_iter().filter(|d| !is_noise(&file_name(d))));
-            out.extend(list_dirs(&docs).into_iter().filter(|d| {
-                let n = file_name(d).to_lowercase();
-                !DOCUMENTS_NOISE.contains(&n.as_str()) && !is_noise(&n)
-            }));
+            if !native {
+                out.extend(list_dirs(&docs).into_iter().filter(|d| {
+                    let n = file_name(d).to_lowercase();
+                    !DOCUMENTS_NOISE.contains(&n.as_str()) && !is_noise(&n)
+                }));
+            }
         }
         out.extend(list_dirs(&user.join("Saved Games")).into_iter().filter(|d| !is_noise(&file_name(d))));
     }
@@ -191,6 +213,9 @@ fn read_names() -> BTreeMap<u32, String> {
 /// Nom depuis un appmanifest_<id>.acf de Steam, sans réseau.
 fn local_steam_name(id: u32, config: &Config) -> Option<String> {
     let mut libraries = vec![home().join(".local/share/Steam"), home().join(".var/app/com.valvesoftware.Steam/.local/share/Steam")];
+    if cfg!(windows) {
+        libraries.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
+    }
     for root in &config.roots {
         if let (Root::Steam(_), Ok(p)) = (root, root.path().interpret()) {
             libraries.push(PathBuf::from(p));
@@ -271,20 +296,26 @@ pub async fn discover_unknown(state: tauri::State<'_, AppState>, claimed: Vec<St
         };
 
         struct Found {
-            prefix: PathBuf,
+            prefix: Option<PathBuf>,
             steam_id: Option<u32>,
             dirs: Vec<(PathBuf, Stats)>,
         }
         let mut found: Vec<Found> = vec![];
-        for prefix in prefixes(&config) {
-            let steam_id = steam_id_of(&prefix);
+        // Préfixes Wine, puis (sous Windows) le dossier de l'utilisateur lui-même.
+        let mut places: Vec<(Option<PathBuf>, Vec<PathBuf>)> =
+            prefixes(&config).into_iter().map(|p| { let dirs = candidate_dirs(&p); (Some(p), dirs) }).collect();
+        if cfg!(windows) {
+            places.push((None, user_dirs(&home(), true)));
+        }
+        for (prefix, candidates) in places {
+            let steam_id = prefix.as_deref().and_then(steam_id_of);
             if steam_id.is_some_and(|id| known_ids.contains(&id)) {
                 continue;
             }
-            let dirs: Vec<(PathBuf, Stats)> = candidate_dirs(&prefix)
+            let dirs: Vec<(PathBuf, Stats)> = candidates
                 .into_iter()
                 .filter_map(|d| {
-                    let key = d.to_string_lossy().to_string();
+                    let key = norm(&d);
                     if ignored.contains(&key) || claimed_by(&key) {
                         return None;
                     }
@@ -317,7 +348,7 @@ pub async fn discover_unknown(state: tauri::State<'_, AppState>, claimed: Vec<St
                 let (name, source) = match f.steam_id.and_then(|id| names.get(&id).cloned()) {
                     Some(name) => (name, Some(crate::meta::STEAM.to_string())),
                     None => {
-                        let q = crate::providers::Query { steam_id: None, name: &guess, prefix: Some(&f.prefix) };
+                        let q = crate::providers::Query { steam_id: None, name: &guess, prefix: f.prefix.as_deref() };
                         match crate::meta::identify(&q) {
                             Some((found, source)) => {
                                 steam_id = steam_id.or(found.steam_id);
@@ -328,16 +359,16 @@ pub async fn discover_unknown(state: tauri::State<'_, AppState>, claimed: Vec<St
                     }
                 };
                 out.push(json!({
-                    "id": main.to_string_lossy(),
+                    "id": norm(&main),
                     "name": name,
                     "folderName": guess,
                     "nameSource": source,
                     "steamId": steam_id,
-                    "prefix": f.prefix.to_string_lossy(),
+                    "prefix": f.prefix.as_deref().map(norm),
                     "bytes": group.iter().map(|(_, s)| s.bytes).sum::<u64>(),
                     "files": group.iter().map(|(_, s)| s.files).sum::<u64>(),
                     "modified": group.iter().filter_map(|(_, s)| millis(s.modified)).max(),
-                    "paths": group.iter().map(|(d, s)| json!({ "path": d.to_string_lossy(), "bytes": s.bytes, "files": s.files })).collect::<Vec<_>>(),
+                    "paths": group.iter().map(|(d, s)| json!({ "path": norm(d), "bytes": s.bytes, "files": s.files })).collect::<Vec<_>>(),
                 }));
             }
         }

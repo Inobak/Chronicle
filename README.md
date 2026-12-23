@@ -16,6 +16,18 @@ command line and any timer that runs it.
 
 ![Chronicle](capture.png)
 
+## Platforms
+
+- **Linux**: the main platform, used daily. Automatic backups come from a systemd user
+  timer named `ludusavi-backup.timer` that runs `ludusavi backup`; Chronicle shows when it
+  will run next. Unrecognized games are searched for in Wine and Proton prefixes.
+- **Windows**: builds and runs (portable `.exe` or installer from the
+  [Build workflow](../../actions/workflows/build.yml)), but is still being tested. There is
+  no scheduled backup yet: back up from the window or from the tray icon. Unrecognized
+  games are searched for in `AppData\LocalLow`, `Documents\My Games` and `Saved Games`.
+  Microsoft Edge WebView2 is required; it ships with Windows 10 and 11.
+- **macOS**: should build, never tested.
+
 ## Features
 
 - **Games grouped by state**: to back up (changed or new), up to date, backed up but
@@ -50,6 +62,9 @@ command line and any timer that runs it.
 
 ## Files
 
+Paths are given for Linux; on Windows, `~/.config` is `%APPDATA%` and `~/.cache` is
+`%LOCALAPPDATA%`.
+
 - `~/.config/ludusavi/config.yaml` (or the folder given by `LUDUSAVI_CONFIG_DIR`):
   shared with the `ludusavi` command line.
 - `~/.config/ludusavi-ui/settings.json`: Chronicle's own settings (theme, tray, metadata
@@ -67,7 +82,9 @@ npx tauri build --no-bundle
 
 For development: `npx tauri dev`.
 
-Requirements: stable Rust, Node 20+, WebKitGTK 4.1.
+Requirements: stable Rust, Node 20+, and on Linux WebKitGTK 4.1. On Windows the same
+commands produce `src-tauri\target\release\chronicle.exe`; the
+[Build workflow](.github/workflows/build.yml) builds Windows and Linux on every push.
 
 ## Credits and license
 

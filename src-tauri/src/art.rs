@@ -49,15 +49,29 @@ fn is_image(bytes: &[u8]) -> bool {
 
 fn steam_cache_roots() -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else { return vec![] };
-    [
+    let mut roots: Vec<PathBuf> = [
         ".local/share/Steam/appcache/librarycache",
         ".steam/steam/appcache/librarycache",
         ".var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache",
+        "Library/Application Support/Steam/appcache/librarycache",
     ]
     .iter()
     .map(|p| home.join(p))
-    .filter(|p| p.is_dir())
-    .collect()
+    .collect();
+    if cfg!(windows) {
+        roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam\appcache\librarycache"));
+    }
+    // Dossiers Steam déclarés dans la config (installation ailleurs que par défaut).
+    if let Ok(config) = crate::load_config() {
+        for root in &config.roots {
+            if let (ludusavi::resource::config::Root::Steam(_), Ok(p)) = (root, root.path().interpret()) {
+                roots.push(PathBuf::from(p).join("appcache/librarycache"));
+            }
+        }
+    }
+    roots.retain(|p| p.is_dir());
+    roots.dedup();
+    roots
 }
 
 fn find_named(dir: &Path, names: &[&str], depth: u8) -> Option<PathBuf> {
