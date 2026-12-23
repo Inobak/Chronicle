@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Chronicle
+Comment=Game save backups with a timeline
+Exec=chronicle
+Icon=chronicle
+Terminal=false
+Categories=Utility;Archiving;Game;
+StartupWMClass=chronicle

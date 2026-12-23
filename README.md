@@ -19,7 +19,8 @@ command line and any timer that runs it.
 ## Platforms
 
 - **Linux**: the main platform, used daily. Automatic backups come from a systemd user
-  timer named `ludusavi-backup.timer` that runs `ludusavi backup`; Chronicle shows when it
+  timer named `ludusavi-backup.timer` that runs `chronicle backup` (headless; `ludusavi backup --force`
+  works too); Chronicle shows when it
   will run next. Unrecognized games are searched for in Wine and Proton prefixes.
 - **Windows**: builds and runs (portable `.exe` or installer from the
   [Build workflow](../../actions/workflows/build.yml)), but is still being tested. There is
@@ -81,6 +82,12 @@ npx tauri build --no-bundle
 ```
 
 For development: `npx tauri dev`.
+
+Arch Linux package (installs `chronicle`, a menu entry and its icon):
+
+```bash
+cd packaging/arch && makepkg -si
+```
 
 Requirements: stable Rust, Node 20+, and on Linux WebKitGTK 4.1. On Windows the same
 commands produce `src-tauri\target\release\chronicle.exe`; the

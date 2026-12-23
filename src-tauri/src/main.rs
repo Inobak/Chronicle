@@ -8,6 +8,7 @@ mod art;
 mod autostart;
 mod cloud;
 mod discover;
+mod headless;
 mod meta;
 mod providers;
 mod settings;
@@ -46,11 +47,19 @@ pub(crate) fn load_config() -> CmdResult<Config> {
 }
 
 /// Le manifeste fait plusieurs dizaines de Mo : on le charge une fois.
-/// Pas de mise à jour réseau ici : on lit celui que Ludusavi a déjà téléchargé.
+/// La mise à jour est faite par `chronicle backup` ; ici on ne télécharge que s'il manque.
 pub(crate) fn manifest(state: &AppState, config: &Config) -> Manifest {
     let mut guard = state.manifest.lock().unwrap();
     if guard.is_none() {
-        *guard = Some(Manifest::load().unwrap_or_default());
+        // On a fresh install there is no database yet: download it once.
+        let loaded = Manifest::load().or_else(|_| {
+            headless::update_manifest(&mut config.clone());
+            Manifest::load()
+        });
+        match loaded {
+            Ok(x) => *guard = Some(x),
+            Err(_) => return Manifest::default().with_extensions(config),
+        }
     }
     guard.as_ref().unwrap().clone().with_extensions(config)
 }
@@ -279,10 +288,14 @@ fn open_path(path: String) -> CmdResult<()> {
         .map_err(err)
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     // Même rôle que l'option `--config` de Ludusavi : utile pour essayer une autre config.
     if let Some(dir) = std::env::var_os("LUDUSAVI_CONFIG_DIR") {
         *ludusavi::prelude::CONFIG_DIR.lock().unwrap() = Some(PathBuf::from(dir));
+    }
+    // Headless mode, used by the systemd timer: no window, no display needed.
+    if std::env::args().nth(1).as_deref() == Some("backup") {
+        return headless::backup();
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -323,4 +336,5 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Chronicle");
+    std::process::ExitCode::SUCCESS
 }

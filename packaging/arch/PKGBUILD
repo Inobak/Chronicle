@@ -1,0 +1,38 @@
+# Maintainer: Inobak <15803813+Inobak@users.noreply.github.com>
+# Build and install: cd packaging/arch && makepkg -si
+# To package a local checkout instead of GitHub: CHRONICLE_SRC="file://$PWD/../.." makepkg -si
+pkgname=chronicle-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Game save backups with a timeline UI, powered by the Ludusavi engine"
+arch=('x86_64')
+url="https://github.com/Inobak/Chronicle"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'dbus' 'glib2' 'hicolor-icon-theme')
+makedepends=('git' 'cargo' 'nodejs' 'npm')
+optdepends=('rclone: cloud sync')
+provides=('chronicle')
+conflicts=('chronicle')
+options=('!lto' '!debug')
+source=("chronicle::git+${CHRONICLE_SRC:-$url.git}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd chronicle
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd chronicle
+  npm ci --no-audit --no-fund
+  npx tauri build --no-bundle
+}
+
+package() {
+  cd chronicle
+  install -Dm755 src-tauri/target/release/chronicle "$pkgdir/usr/bin/chronicle"
+  install -Dm644 packaging/arch/chronicle.desktop "$pkgdir/usr/share/applications/chronicle.desktop"
+  install -Dm644 src/assets/logo.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/chronicle.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}
