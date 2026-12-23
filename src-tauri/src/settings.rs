@@ -125,7 +125,7 @@ impl Default for UiSettings {
         Self {
             steam_grid_db_key: String::new(),
             theme: String::new(),
-            close_to_tray: false,
+            close_to_tray: true,
             providers: crate::meta::default_providers(),
             ignored_discoveries: vec![],
             steam_ids: Default::default(),

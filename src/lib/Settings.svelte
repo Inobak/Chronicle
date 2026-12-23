@@ -31,7 +31,7 @@
   ];
 
   let languages = $state([]);
-  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false, providers: [], ignoredDiscoveries: [], igdbClientId: "", igdbClientSecret: "" });
+  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: true, providers: [], ignoredDiscoveries: [], igdbClientId: "", igdbClientSecret: "" });
   // Ordre conseillé, et activation par défaut d'un fournisseur apparu après coup.
   const PROVIDERS = [["steam", true], ["heroic", true], ["lutris", true], ["igdb", false], ["gog", true], ["steamgriddb", true], ["vndb", false]];
   let igdbState = $state("");
