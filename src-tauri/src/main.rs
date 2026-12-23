@@ -6,6 +6,8 @@
 
 mod art;
 mod cloud;
+mod discover;
+mod meta;
 mod settings;
 mod tray;
 
@@ -23,7 +25,7 @@ use ludusavi::{
 use serde_json::{Value, json};
 
 #[derive(Default)]
-struct AppState {
+pub(crate) struct AppState {
     manifest: Mutex<Option<Manifest>>,
 }
 
@@ -43,7 +45,7 @@ pub(crate) fn load_config() -> CmdResult<Config> {
 
 /// Le manifeste fait plusieurs dizaines de Mo : on le charge une fois.
 /// Pas de mise à jour réseau ici : on lit celui que Ludusavi a déjà téléchargé.
-fn manifest(state: &AppState, config: &Config) -> Manifest {
+pub(crate) fn manifest(state: &AppState, config: &Config) -> Manifest {
     let mut guard = state.manifest.lock().unwrap();
     if guard.is_none() {
         *guard = Some(Manifest::load().unwrap_or_default());
@@ -229,10 +231,11 @@ async fn restore(
 async fn game_meta(state: tauri::State<'_, AppState>, games: Vec<String>) -> CmdResult<Value> {
     let config = load_config()?;
     let manifest = manifest(&state, &config);
+    let ui = settings::read_ui_settings();
     let mut map = serde_json::Map::new();
     for name in games {
         let game = manifest.0.get(&name);
-        let steam = game.and_then(|g| g.steam.id);
+        let steam = game.and_then(|g| g.steam.id).or_else(|| ui.steam_ids.get(&name).copied());
         let custom = config.custom_games.iter().any(|c| c.name == name);
         map.insert(
             name.clone(),
@@ -289,7 +292,8 @@ fn main() {
             cloud::cloud_status,
             cloud::cloud_configure,
             cloud::cloud_remove,
-            cloud::cloud_sync
+            cloud::cloud_sync,
+            discover::discover_unknown
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Ludusavi");

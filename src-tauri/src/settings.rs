@@ -92,7 +92,13 @@ pub fn translations(language: String) -> BTreeMap<String, String> {
     map
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct ProviderSetting {
+    pub id: String,
+    pub enabled: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
     /// Clé d'API SteamGridDB (facultative) pour les jaquettes.
@@ -103,6 +109,25 @@ pub struct UiSettings {
     /// Gardé ici et non dans config.yaml : Ludusavi 0.31 (celui du timer) réécrit ce fichier
     /// et efface les champs qu'il ne connaît pas, dont `runtime.closeToTray`.
     pub close_to_tray: bool,
+    /// Fournisseurs de métadonnées (noms, jaquettes), dans l'ordre de consultation.
+    pub providers: Vec<ProviderSetting>,
+    /// Dossiers proposés comme « jeux non reconnus » que l'utilisateur a choisi d'ignorer.
+    pub ignored_discoveries: Vec<String>,
+    /// Numéro Steam des jeux personnalisés créés depuis « Non reconnus », pour leurs images.
+    pub steam_ids: std::collections::BTreeMap<String, u32>,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            steam_grid_db_key: String::new(),
+            theme: String::new(),
+            close_to_tray: false,
+            providers: crate::meta::default_providers(),
+            ignored_discoveries: vec![],
+            steam_ids: Default::default(),
+        }
+    }
 }
 
 fn ui_settings_path() -> PathBuf {

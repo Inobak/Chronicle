@@ -80,7 +80,7 @@ fn find_named(dir: &Path, names: &[&str], depth: u8) -> Option<PathBuf> {
     None
 }
 
-fn client() -> Option<reqwest::blocking::Client> {
+pub(crate) fn client() -> Option<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent("ludusavi-ui")
@@ -106,8 +106,10 @@ fn steamgriddb(client: &reqwest::blocking::Client, key: &str, steam_id: Option<u
     let target = match steam_id {
         Some(id) => format!("steam/{id}"),
         None => {
-            let found = get(format!("{api}/search/autocomplete/{}", urlencode(name)))?;
-            let id = found["data"].as_array()?.first()?["id"].as_u64()?;
+            let (id, found) = crate::meta::steamgriddb_search(client, key, name)?;
+            if !crate::meta::similar(name, &found) {
+                return None;
+            }
             format!("game/{id}")
         }
     };
@@ -121,7 +123,7 @@ fn steamgriddb(client: &reqwest::blocking::Client, key: &str, steam_id: Option<u
     download(client, &url)
 }
 
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -130,38 +132,53 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
+fn steam_local(steam_id: u32, hero: bool) -> Option<Vec<u8>> {
+    let names: &[&str] = if hero { &["library_hero.jpg"] } else { &["library_600x900.jpg", "library_capsule.jpg"] };
+    steam_cache_roots()
+        .into_iter()
+        .find_map(|root| find_named(&root.join(steam_id.to_string()), names, 1).and_then(|p| std::fs::read(p).ok()))
+}
+
+fn steam_store_image(client: &reqwest::blocking::Client, id: u32, hero: bool) -> Option<Vec<u8>> {
+    let url = format!("https://store.steampowered.com/api/appdetails?appids={id}");
+    let body: Value = client.get(url).send().ok()?.json().ok()?;
+    let data = body.get(id.to_string())?.get("data")?;
+    let field = if hero { "background_raw" } else { "header_image" };
+    let image = data.get(field).or_else(|| data.get("header_image"))?.as_str()?;
+    download(client, image)
+}
+
+/// Consulte les fournisseurs actifs dans l'ordre choisi. Le cache local de Steam passe
+/// toujours en premier : il ne coûte rien et ne sort pas de la machine.
 fn lookup(steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
-    // Cache local de Steam.
-    if let Some(id) = steam_id {
-        let names: &[&str] = if hero {
-            &["library_hero.jpg"]
-        } else {
-            &["library_600x900.jpg", "library_capsule.jpg"]
-        };
-        for root in steam_cache_roots() {
-            if let Some(path) = find_named(&root.join(id.to_string()), names, 1)
-                && let Ok(bytes) = std::fs::read(path)
-            {
-                return Some(bytes);
-            }
-        }
-    }
-
-    let client = client()?;
-
-    let key = settings::read_ui_settings().steam_grid_db_key;
-    if !key.trim().is_empty()
-        && let Some(bytes) = steamgriddb(&client, key.trim(), steam_id, name, hero)
+    if let Some(id) = steam_id
+        && let Some(bytes) = steam_local(id, hero)
     {
         return Some(bytes);
     }
-
-    let id = steam_id?;
-    let file = if hero { "library_hero.jpg" } else { "library_600x900.jpg" };
-    download(
-        &client,
-        &format!("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{file}"),
-    )
+    let client = client()?;
+    let key = settings::read_ui_settings().steam_grid_db_key;
+    for provider in crate::meta::enabled() {
+        let found = match provider.as_str() {
+            crate::meta::STEAM => steam_id.and_then(|id| {
+                let file = if hero { "library_hero.jpg" } else { "library_600x900.jpg" };
+                download(&client, &format!("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{file}"))
+                    // Jeux récents : les images de bibliothèque n'ont pas d'adresse fixe ; la boutique donne la bannière.
+                    .or_else(|| steam_store_image(&client, id, hero))
+            }),
+            crate::meta::STEAMGRIDDB if !key.trim().is_empty() => steamgriddb(&client, key.trim(), steam_id, name, hero),
+            // VNDB n'a que des couvertures, pas de bannières.
+            crate::meta::VNDB if !hero && steam_id.is_none() => crate::meta::vndb_search(&client, name)
+                .filter(|(title, _)| crate::meta::similar(name, title))
+                .and_then(|(_, url)| url)
+                .and_then(|url| download(&client, &url)),
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
 }
 
 #[tauri::command]

@@ -31,7 +31,8 @@
   ];
 
   let languages = $state([]);
-  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false });
+  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false, providers: [], ignoredDiscoveries: [] });
+  const PROVIDERS = ["steam", "steamgriddb", "vndb"];
   let cloud = $state(null);
   let remoteForm = $state({ kind: "None", host: "", port: 21, username: "", password: "", url: "", provider: "Other", name: "" });
   let cloudBusy = $state(null);
@@ -66,6 +67,7 @@
     languages = await api.languages();
     const saved = await api.uiSettings();
     ui = { ...ui, ...saved, theme: saved?.theme || "chronologie" };
+    for (const id of PROVIDERS) if (!ui.providers.some((p) => p.id === id)) ui.providers.push({ id, enabled: false });
     cloud = await api.cloudStatus();
   });
 
@@ -137,15 +139,33 @@
   async function saveUi() {
     await api.saveUiSettings($state.snapshot(ui));
   }
+  function moveProvider(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= ui.providers.length) return;
+    [ui.providers[i], ui.providers[j]] = [ui.providers[j], ui.providers[i]];
+    saveUi();
+    clearArt(true);
+  }
+  function toggleProvider(p, on) {
+    p.enabled = on;
+    saveUi();
+    clearArt(true);
+  }
+  async function showIgnored() {
+    ui.ignoredDiscoveries = [];
+    await saveUi();
+    notify(t("meta.ignoredReset"));
+  }
+
   function pickTheme(id) {
     ui.theme = id;
     applyTheme(id);
     saveUi();
   }
-  async function clearArt() {
+  async function clearArt(silent = false) {
     await api.clearArtwork();
     globalThis.__artEpoch = (globalThis.__artEpoch ?? 0) + 1;
-    notify(t("art.cleared"));
+    if (!silent) notify(t("art.cleared"));
   }
 
   function remotePayload() {
@@ -265,6 +285,27 @@
             <span class="theme-name">{th.name}{#if ui.theme === th.id}<Icon name="check" size={14} stroke={2.6} />{/if}</span>
           </button>
         {/each}
+      </div>
+      <div class="card">
+        <h3>{t("meta.title")}</h3>
+        <span class="help">{t("meta.help")}</span>
+        <ol class="providers">
+          {#each ui.providers as p, i (p.id)}
+            <li>
+              <div class="order">
+                <button class="icon-btn" disabled={i === 0} onclick={() => moveProvider(i, -1)} aria-label={t("action.moveUp")}><Icon name="up" size={14} /></button>
+                <button class="icon-btn" disabled={i === ui.providers.length - 1} onclick={() => moveProvider(i, 1)} aria-label={t("action.moveDown")}><Icon name="down" size={14} /></button>
+              </div>
+              <div class="grow">
+                <Toggle checked={p.enabled} title={t(`provider.${p.id}`)} help={t(`provider.${p.id}Help`)} onchange={(on) => toggleProvider(p, on)} />
+                {#if p.id === "steamgriddb" && p.enabled && !ui.steamGridDbKey.trim()}<span class="help warn">{t("provider.needsKey")}</span>{/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
+        {#if ui.ignoredDiscoveries.length}
+          <button class="btn btn-ghost btn-small" style="align-self:flex-start" onclick={showIgnored}>{t("meta.showIgnored", { n: ui.ignoredDiscoveries.length })}</button>
+        {/if}
       </div>
       <div class="card">
         <div class="field">
@@ -656,6 +697,9 @@
   .theme-name { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 2px; font-size: 13px; font-weight: 600; color: var(--text); }
   .theme-name :global(svg) { color: var(--accent); }
 
+  .providers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .providers li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+  .providers li:last-child { border-bottom: 0; }
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .preset { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 14px; background: var(--raised); border: 2px solid transparent; text-align: left; }
   .preset:hover { border-color: var(--line-strong); }

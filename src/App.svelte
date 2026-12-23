@@ -10,10 +10,14 @@
   import Settings from "./lib/Settings.svelte";
   import CustomGames from "./lib/CustomGames.svelte";
   import RestoreDialog from "./lib/RestoreDialog.svelte";
+  import UnknownDetail from "./lib/UnknownDetail.svelte";
 
   let cfg = $state(null);
   let backupDirs = $state(null);
   let scanResult = $state(null);
+  /** Dossiers de sauvegarde trouvés dans les préfixes Wine qu'aucun jeu connu ne revendique. */
+  let unknown = $state([]);
+  let discovering = $state(false);
   let meta = $state({});
   let scanning = $state(false);
   let error = $state(null);
@@ -46,7 +50,10 @@
     ].filter((g) => g.items.length),
   );
   const flat = $derived(groups.flatMap((g) => g.items));
+  const flatAll = $derived([...flat.map((g) => ({ key: g.name })), ...unknownFiltered.map((u) => ({ key: "?" + u.id }))]);
   const current = $derived(games.find((g) => g.name === selected) ?? null);
+  const unknownFiltered = $derived(query.trim() ? unknown.filter((u) => u.name.toLowerCase().includes(query.trim().toLowerCase())) : unknown);
+  const currentUnknown = $derived(unknown.find((u) => "?" + u.id === selected) ?? null);
   const pendingBackup = $derived(games.filter((g) => g.status.key === "changed" || g.status.key === "new"));
   const totalBytes = $derived(games.reduce((t, g) => t + g.bytes, 0));
   const nextRun = $derived(cfg?.timer?.NextElapseUSecRealtime ? new Date(cfg.timer.NextElapseUSecRealtime * 1000) : null);
@@ -72,11 +79,62 @@
     try {
       scanResult = await api.scan();
       await loadMeta();
+      discover();
     } catch (e) {
       error = String(e);
     } finally {
       scanning = false;
     }
+  }
+
+  async function discover() {
+    discovering = true;
+    try {
+      const claimed = Object.values(scanResult?.games ?? {}).flatMap((g) => Object.keys(g.files ?? {}));
+      const ui = await api.uiSettings();
+      unknown = await api.discoverUnknown(claimed, ui.ignoredDiscoveries ?? []);
+    } catch (e) {
+      console.warn("discover", e);
+    } finally {
+      discovering = false;
+    }
+  }
+
+  /** Crée le jeu personnalisé correspondant et l'enregistre tout de suite dans config.yaml. */
+  async function addUnknown(item, name, paths) {
+    busy = { label: t("busy.adding", { name }) };
+    try {
+      const entry = { name, integration: "extend", files: paths, registry: [], installDir: [], winePrefix: [] };
+      const base = structuredClone($state.snapshot(cfg.config));
+      base.customGames = [...base.customGames.filter((g) => g.name !== name), entry];
+      const saved = await api.saveConfig(normalize(base));
+      cfg = { ...cfg, config: saved };
+      if (item.steamId) {
+        const ui = await api.uiSettings();
+        ui.steamIds = { ...(ui.steamIds ?? {}), [name]: item.steamId };
+        await api.saveUiSettings(ui);
+        delete meta[name];
+      }
+      if (draft) draft.customGames = [...draft.customGames.filter((g) => g.name !== name), structuredClone(entry)];
+      unknown = unknown.filter((u) => u.id !== item.id);
+      notify(t("toast.added", { name }));
+      selected = name;
+      await runScan();
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      busy = null;
+    }
+  }
+
+  async function ignoreUnknown(item) {
+    const ui = await api.uiSettings();
+    ui.ignoredDiscoveries = [...new Set([...(ui.ignoredDiscoveries ?? []), ...item.paths.map((p) => p.path)])];
+    await api.saveUiSettings(ui);
+    const i = flatAll.findIndex((x) => x.key === "?" + item.id);
+    unknown = unknown.filter((u) => u.id !== item.id);
+    selected = flatAll[i + 1]?.key ?? flatAll[i - 1]?.key ?? null;
+    notify(t("toast.ignored", { name: item.name }));
   }
 
   async function loadConfig() {
@@ -209,11 +267,11 @@
     if (view !== "games" || restoring || (typing && e.target !== searchEl)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const i = flat.findIndex((g) => g.name === selected);
-      const next = flat[Math.max(0, Math.min(flat.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+      const i = flatAll.findIndex((g) => g.key === selected);
+      const next = flatAll[Math.max(0, Math.min(flatAll.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
       if (next) {
-        selected = next.name;
-        document.getElementById(`game-${CSS.escape(next.name)}`)?.scrollIntoView({ block: "nearest" });
+        selected = next.key;
+        document.getElementById(`game-${CSS.escape(next.key)}`)?.scrollIntoView({ block: "nearest" });
       }
     }
   }
@@ -312,6 +370,20 @@
           </button>
         {/each}
       {/each}
+      {#if unknownFiltered.length}
+        <div class="eyebrow group tone-unknown" title={t("group.unknownHelp")}>{t("group.unknown")}<span>{unknownFiltered.length}</span></div>
+        {#each unknownFiltered as u (u.id)}
+          <button id="game-?{u.id}" class="row" class:selected={view === "games" && selected === "?" + u.id} onclick={() => { selected = "?" + u.id; view = "games"; }}>
+            <Cover steamId={u.steamId} name={u.name} class="thumb" />
+            <span class="row-text">
+              <span class="row-title">{u.name}</span>
+              <span class="row-sub">{[formatBytes(u.bytes), u.modified ? relative(new Date(u.modified), now) : null].filter(Boolean).join(" · ")}</span>
+            </span>
+          </button>
+        {/each}
+      {:else if discovering && !scanning}
+        <div class="scan-note"><span class="spin"><Icon name="loader" size={14} /></span>{t("scan.discovering")}</div>
+      {/if}
       {#if scanning}
         <div class="scan-note"><span class="spin"><Icon name="loader" size={14} /></span>{t("scan.running")}</div>
       {/if}
@@ -344,6 +416,10 @@
       <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onOpenCustom={(name) => (typeof name === "string" ? customize(name) : open("custom"))} {notify} />
     {:else if view === "custom" && draft}
       <CustomGames bind:config={draft} {games} bind:focus={customFocus} />
+    {:else if currentUnknown}
+      {#key currentUnknown.id}
+        <UnknownDetail item={currentUnknown} {now} busy={!!busy} onAdd={(name, paths) => addUnknown(currentUnknown, name, paths)} onIgnore={() => ignoreUnknown(currentUnknown)} />
+      {/key}
     {:else if current}
       {#key current.name}
         <GameDetail
@@ -427,6 +503,7 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
   .dot.changed { background: var(--changed); }
   .dot.new { background: var(--new); }
+  .group.tone-unknown { color: var(--changed); }
   .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .scan-note { display: flex; align-items: center; gap: 8px; padding: 14px 10px; color: var(--muted); font-size: 12px; }
   .scan-note .spin, .busy .spin { display: inline-flex; }

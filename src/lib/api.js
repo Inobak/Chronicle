@@ -10,6 +10,7 @@ export const api = {
   gameMeta: (games) => invoke("game_meta", { games }),
   artwork: (steamId, name, kind) => invoke("artwork", { steamId, name, kind }),
   clearArtwork: () => invoke("clear_artwork_cache"),
+  discoverUnknown: (claimed, ignored) => invoke("discover_unknown", { claimed, ignored }),
   openPath: (path) => invoke("open_path", { path }),
   saveConfig: (config) => invoke("save_config", { config }),
   languages: () => invoke("languages"),
