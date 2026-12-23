@@ -38,13 +38,15 @@ command line and any timer that runs it.
   sync, secondary manifests.
 - **Custom games**: new games or additions to known ones (paths, Wine prefixes, registry,
   aliases, own retention).
-- **Themes**: Chronologie, Catppuccin Mocha and Latte, Tokyo Night, Nord, Dracula, Gruvbox,
+- **Themes**: Chronicle, Catppuccin Mocha and Latte, Tokyo Night, Nord, Dracula, Gruvbox,
   Rosé Pine.
 - **System tray**: open, back up now, quit; closing the window keeps Chronicle in the tray.
   Optional start with the session.
 - **Shortcuts**: `Ctrl F` search, `↑` `↓` switch games, `Ctrl ,` settings, `Ctrl S` save,
   `F5` rescan.
-- **Languages**: English and French, plus the languages Ludusavi is translated into.
+- **Languages**: 24 languages, all fully translated (one JSON file per language in
+  `src/locales/`). English and French are written by hand; the others are AI translations,
+  and corrections are welcome.
 
 ## Files
 

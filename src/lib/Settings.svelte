@@ -1,7 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { api, shortPath } from "./api.js";
-  import { t } from "./i18n.svelte.js";
+  import { t, coverage } from "./i18n.svelte.js";
   import { THEMES, applyTheme } from "./themes.js";
   import Icon from "./Icon.svelte";
   import Toggle from "./Toggle.svelte";
@@ -274,7 +274,7 @@
         <div class="field">
           <span class="label">{t("general.language")}</span>
           <select class="input" bind:value={config.language} aria-label={t("general.language")}>
-            {#each languages as l}<option value={l.id}>{l.label}</option>{/each}
+            {#each languages as l}<option value={l.id}>{l.label.replace(/\s*\(\d+%\)\s*$/, "")} ({coverage(l.id)}%)</option>{/each}
           </select>
           <span class="help">{t("general.languageHelp")}</span>
         </div>

@@ -15,7 +15,7 @@ const base = (p) => ({
 export const THEMES = [
   {
     id: "chronologie",
-    name: "Chronologie",
+    name: "Chronicle",
     colors: base({
       bg: "#0e1114", raised: "#141a1f", hover: "#182128", active: "#1b2a2e", line: "#1f262c", "line-strong": "#2a343c",
       text: "#e8ecef", "text-2": "#c2cbd1", muted: "#8f9ba5", faint: "#6c7883",
