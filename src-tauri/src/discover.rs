@@ -313,19 +313,26 @@ pub async fn discover_unknown(state: tauri::State<'_, AppState>, claimed: Vec<St
             for group in groups {
                 let main = group.iter().max_by_key(|(_, s)| s.bytes).map(|(d, _)| d.clone()).unwrap();
                 let guess = humanize(&file_name(&main));
+                let mut steam_id = f.steam_id.filter(|id| names.contains_key(id));
                 let (name, source) = match f.steam_id.and_then(|id| names.get(&id).cloned()) {
-                    Some(name) => (name, Some(crate::meta::STEAM)),
-                    None => match crate::meta::name_from_folder(&guess) {
-                        Some((name, source)) => (name, Some(source)),
-                        None => (guess.clone(), None),
-                    },
+                    Some(name) => (name, Some(crate::meta::STEAM.to_string())),
+                    None => {
+                        let q = crate::providers::Query { steam_id: None, name: &guess, prefix: Some(&f.prefix) };
+                        match crate::meta::identify(&q) {
+                            Some((found, source)) => {
+                                steam_id = steam_id.or(found.steam_id);
+                                (found.name, Some(source))
+                            }
+                            None => (guess.clone(), None),
+                        }
+                    }
                 };
                 out.push(json!({
                     "id": main.to_string_lossy(),
                     "name": name,
                     "folderName": guess,
                     "nameSource": source,
-                    "steamId": f.steam_id.filter(|id| names.contains_key(id)),
+                    "steamId": steam_id,
                     "prefix": f.prefix.to_string_lossy(),
                     "bytes": group.iter().map(|(_, s)| s.bytes).sum::<u64>(),
                     "files": group.iter().map(|(_, s)| s.files).sum::<u64>(),

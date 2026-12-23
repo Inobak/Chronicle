@@ -8,6 +8,7 @@ mod art;
 mod cloud;
 mod discover;
 mod meta;
+mod providers;
 mod settings;
 mod tray;
 
@@ -293,7 +294,8 @@ fn main() {
             cloud::cloud_configure,
             cloud::cloud_remove,
             cloud::cloud_sync,
-            discover::discover_unknown
+            discover::discover_unknown,
+            settings::check_igdb
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Ludusavi");

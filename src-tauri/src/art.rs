@@ -148,6 +148,13 @@ fn steam_store_image(client: &reqwest::blocking::Client, id: u32, hero: bool) ->
     download(client, image)
 }
 
+fn fetch(client: &reqwest::blocking::Client, image: Option<crate::providers::Image>) -> Option<Vec<u8>> {
+    match image? {
+        crate::providers::Image::Url(url) => download(client, &url),
+        crate::providers::Image::File(path) => std::fs::read(path).ok().filter(|b| is_image(b)),
+    }
+}
+
 /// Consulte les fournisseurs actifs dans l'ordre choisi. Le cache local de Steam passe
 /// toujours en premier : il ne coûte rien et ne sort pas de la machine.
 fn lookup(steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
@@ -158,6 +165,7 @@ fn lookup(steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
     }
     let client = client()?;
     let key = settings::read_ui_settings().steam_grid_db_key;
+    let query = crate::providers::Query { steam_id, name, prefix: None };
     for provider in crate::meta::enabled() {
         let found = match provider.as_str() {
             crate::meta::STEAM => steam_id.and_then(|id| {
@@ -167,11 +175,9 @@ fn lookup(steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
                     .or_else(|| steam_store_image(&client, id, hero))
             }),
             crate::meta::STEAMGRIDDB if !key.trim().is_empty() => steamgriddb(&client, key.trim(), steam_id, name, hero),
-            // VNDB n'a que des couvertures, pas de bannières.
-            crate::meta::VNDB if !hero && steam_id.is_none() => crate::meta::vndb_search(&client, name)
-                .filter(|(title, _)| crate::meta::similar(name, title))
-                .and_then(|(_, url)| url)
-                .and_then(|url| download(&client, &url)),
+            // Recherches par nom : seulement pour les jeux sans numéro Steam, sauf IGDB qui sait chercher par numéro.
+            crate::meta::IGDB => crate::meta::ask(&provider, &query).and_then(|f| fetch(&client, if hero { f.hero } else { f.cover })),
+            p if steam_id.is_none() => crate::meta::ask(p, &query).and_then(|f| fetch(&client, if hero { f.hero } else { f.cover })),
             _ => None,
         };
         if found.is_some() {

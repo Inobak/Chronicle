@@ -115,6 +115,9 @@ pub struct UiSettings {
     pub ignored_discoveries: Vec<String>,
     /// Numéro Steam des jeux personnalisés créés depuis « Non reconnus », pour leurs images.
     pub steam_ids: std::collections::BTreeMap<String, u32>,
+    /// Application Twitch pour IGDB (identifiant et secret client).
+    pub igdb_client_id: String,
+    pub igdb_client_secret: String,
 }
 
 impl Default for UiSettings {
@@ -126,6 +129,8 @@ impl Default for UiSettings {
             providers: crate::meta::default_providers(),
             ignored_discoveries: vec![],
             steam_ids: Default::default(),
+            igdb_client_id: String::new(),
+            igdb_client_secret: String::new(),
         }
     }
 }
@@ -171,4 +176,9 @@ pub async fn detect_roots() -> CmdResult<Value> {
         serde_json::to_value(config.find_missing_roots()).map_err(err)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn check_igdb(client_id: String, client_secret: String) -> CmdResult<bool> {
+    blocking(move || Ok(crate::providers::igdb_check(client_id.trim(), client_secret.trim()))).await
 }

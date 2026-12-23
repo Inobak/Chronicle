@@ -4,27 +4,34 @@
 
 use serde_json::{Value, json};
 
-use crate::settings::{self, ProviderSetting};
+use crate::{
+    providers::{self, Found, Image, Query},
+    settings::{self, ProviderSetting},
+};
 
 pub const STEAM: &str = "steam";
+pub const HEROIC: &str = "heroic";
+pub const LUTRIS: &str = "lutris";
+pub const IGDB: &str = "igdb";
+pub const GOG: &str = "gog";
 pub const STEAMGRIDDB: &str = "steamgriddb";
 pub const VNDB: &str = "vndb";
 
+/// Ordre conseillé : sources locales et exactes d'abord, recherches par nom ensuite.
 pub fn default_providers() -> Vec<ProviderSetting> {
-    vec![
-        ProviderSetting { id: STEAM.into(), enabled: true },
-        ProviderSetting { id: STEAMGRIDDB.into(), enabled: true },
-        ProviderSetting { id: VNDB.into(), enabled: false },
-    ]
+    [(STEAM, true), (HEROIC, true), (LUTRIS, true), (IGDB, false), (GOG, true), (STEAMGRIDDB, true), (VNDB, false)]
+        .into_iter()
+        .map(|(id, enabled)| ProviderSetting { id: id.into(), enabled })
+        .collect()
 }
 
-/// Fournisseurs actifs, dans l'ordre choisi. Un fournisseur inconnu est ignoré,
-/// un fournisseur ajouté dans une version plus récente arrive désactivé à la fin.
+/// Fournisseurs actifs, dans l'ordre choisi. Un fournisseur ajouté dans une version plus
+/// récente est inséré à sa place conseillée, désactivé s'il demande une clé.
 pub fn enabled() -> Vec<String> {
     let mut list = settings::read_ui_settings().providers;
-    for d in default_providers() {
+    for (i, d) in default_providers().into_iter().enumerate() {
         if !list.iter().any(|p| p.id == d.id) {
-            list.push(ProviderSetting { enabled: false, ..d });
+            list.insert(i.min(list.len()), d);
         }
     }
     list.into_iter().filter(|p| p.enabled).map(|p| p.id).collect()
@@ -41,42 +48,69 @@ pub fn similar(query: &str, found: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a == b || (a.len() >= 5 && b.contains(&a)) || (b.len() >= 5 && a.contains(&b)))
 }
 
+/// Meilleur candidat : nom identique, sinon celui qui ressemble le plus (le plus court qui contient la requête).
+pub fn best_match(query: &str, names: &[String]) -> Option<usize> {
+    let q = normalize(query);
+    if let Some(i) = names.iter().position(|n| normalize(n) == q) {
+        return Some(i);
+    }
+    names
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| similar(query, n))
+        .min_by_key(|(_, n)| normalize(n).len().abs_diff(q.len()))
+        .map(|(i, _)| i)
+}
+
 pub fn steamgriddb_search(client: &reqwest::blocking::Client, key: &str, name: &str) -> Option<(u64, String)> {
     let url = format!("https://www.steamgriddb.com/api/v2/search/autocomplete/{}", crate::art::urlencode(name));
     let resp = client.get(url).bearer_auth(key).send().ok()?;
     let body: Value = resp.status().is_success().then(|| resp.json().ok()).flatten()?;
-    let first = body["data"].as_array()?.first()?;
-    Some((first["id"].as_u64()?, first["name"].as_str()?.to_string()))
+    let list = body["data"].as_array()?;
+    let names: Vec<String> = list.iter().map(|g| g["name"].as_str().unwrap_or_default().to_string()).collect();
+    let i = best_match(name, &names)?;
+    Some((list[i]["id"].as_u64()?, names[i].clone()))
 }
 
 /// VNDB (visual novels) : titre et image de couverture.
 pub fn vndb_search(client: &reqwest::blocking::Client, name: &str) -> Option<(String, Option<String>)> {
-    let body = json!({ "filters": ["search", "=", name], "fields": "title, image.url", "results": 1 });
+    let body = json!({ "filters": ["search", "=", name], "fields": "title, image.url", "results": 5 });
     let resp = client.post("https://api.vndb.org/kana/vn").json(&body).send().ok()?;
     let body: Value = resp.status().is_success().then(|| resp.json().ok()).flatten()?;
-    let first = body["results"].as_array()?.first()?;
-    Some((first["title"].as_str()?.to_string(), first["image"]["url"].as_str().map(String::from)))
+    let list = body["results"].as_array()?;
+    let names: Vec<String> = list.iter().map(|v| v["title"].as_str().unwrap_or_default().to_string()).collect();
+    let i = best_match(name, &names)?;
+    Some((names[i].clone(), list[i]["image"]["url"].as_str().map(String::from)))
 }
 
-/// Nom d'un jeu hors Steam à partir d'un nom de dossier, selon les fournisseurs actifs.
-/// Rend le nom trouvé et le fournisseur qui l'a donné.
-pub fn name_from_folder(guess: &str) -> Option<(String, &'static str)> {
-    let client = crate::art::client()?;
-    let key = settings::read_ui_settings().steam_grid_db_key;
-    for provider in enabled() {
-        match provider.as_str() {
-            STEAMGRIDDB if !key.trim().is_empty() => {
-                if let Some((_, name)) = steamgriddb_search(&client, key.trim(), guess).filter(|(_, n)| similar(guess, n)) {
-                    return Some((name, STEAMGRIDDB));
-                }
+/// Demande à un fournisseur ce qu'il sait du jeu. Steam est traité à part (noms en lot, images par numéro).
+pub fn ask(provider: &str, q: &Query) -> Option<Found> {
+    match provider {
+        HEROIC => providers::heroic(q),
+        LUTRIS => providers::lutris(q),
+        IGDB => providers::igdb(q),
+        GOG => providers::gog(q),
+        STEAMGRIDDB => {
+            let key = settings::read_ui_settings().steam_grid_db_key;
+            if key.trim().is_empty() {
+                return None;
             }
-            VNDB => {
-                if let Some((name, _)) = vndb_search(&client, guess).filter(|(n, _)| similar(guess, n)) {
-                    return Some((name, VNDB));
-                }
-            }
-            _ => {}
+            let client = crate::art::client()?;
+            steamgriddb_search(&client, key.trim(), q.name).map(|(_, name)| Found { name, ..Default::default() })
         }
+        VNDB => {
+            let client = crate::art::client()?;
+            vndb_search(&client, q.name).map(|(name, cover)| Found { name, cover: cover.map(Image::Url), ..Default::default() })
+        }
+        _ => None,
     }
-    None
+}
+
+/// Identifie un jeu hors Steam (nom de dossier, préfixe) selon les fournisseurs actifs.
+/// Rend ce qui a été trouvé et le fournisseur qui l'a donné.
+pub fn identify(q: &Query) -> Option<(Found, String)> {
+    enabled()
+        .into_iter()
+        .filter(|p| p != STEAM)
+        .find_map(|p| ask(&p, q).filter(|f| !f.name.is_empty()).map(|f| (f, p)))
 }

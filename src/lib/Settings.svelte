@@ -31,8 +31,10 @@
   ];
 
   let languages = $state([]);
-  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false, providers: [], ignoredDiscoveries: [] });
-  const PROVIDERS = ["steam", "steamgriddb", "vndb"];
+  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false, providers: [], ignoredDiscoveries: [], igdbClientId: "", igdbClientSecret: "" });
+  // Ordre conseillé, et activation par défaut d'un fournisseur apparu après coup.
+  const PROVIDERS = [["steam", true], ["heroic", true], ["lutris", true], ["igdb", false], ["gog", true], ["steamgriddb", true], ["vndb", false]];
+  let igdbState = $state("");
   let cloud = $state(null);
   let remoteForm = $state({ kind: "None", host: "", port: 21, username: "", password: "", url: "", provider: "Other", name: "" });
   let cloudBusy = $state(null);
@@ -67,7 +69,9 @@
     languages = await api.languages();
     const saved = await api.uiSettings();
     ui = { ...ui, ...saved, theme: saved?.theme || "chronologie" };
-    for (const id of PROVIDERS) if (!ui.providers.some((p) => p.id === id)) ui.providers.push({ id, enabled: false });
+    PROVIDERS.forEach(([id, enabled], i) => {
+      if (!ui.providers.some((p) => p.id === id)) ui.providers.splice(Math.min(i, ui.providers.length), 0, { id, enabled });
+    });
     cloud = await api.cloudStatus();
   });
 
@@ -150,6 +154,12 @@
     p.enabled = on;
     saveUi();
     clearArt(true);
+  }
+  async function checkIgdb() {
+    igdbState = "checking";
+    await saveUi();
+    igdbState = (await api.checkIgdb(ui.igdbClientId, ui.igdbClientSecret)) ? "ok" : "fail";
+    if (igdbState === "ok") clearArt(true);
   }
   async function showIgnored() {
     ui.ignoredDiscoveries = [];
@@ -299,6 +309,7 @@
               <div class="grow">
                 <Toggle checked={p.enabled} title={t(`provider.${p.id}`)} help={t(`provider.${p.id}Help`)} onchange={(on) => toggleProvider(p, on)} />
                 {#if p.id === "steamgriddb" && p.enabled && !ui.steamGridDbKey.trim()}<span class="help warn">{t("provider.needsKey")}</span>{/if}
+                {#if p.id === "igdb" && p.enabled && !(ui.igdbClientId.trim() && ui.igdbClientSecret.trim())}<span class="help warn">{t("provider.igdbNeedsKey")}</span>{/if}
               </div>
             </li>
           {/each}
@@ -316,6 +327,16 @@
             <button class="btn btn-ghost btn-small" onclick={async () => { await saveUi(); await clearArt(); }}>{t("action.apply")}</button>
           </div>
           <span class="help">{@html t("art.keyHelp")}</span>
+        </div>
+        <div class="field">
+          <span class="label">{t("igdb.title")}</span>
+          <div class="row-inline">
+            <input class="input" bind:value={ui.igdbClientId} placeholder={t("igdb.clientId")} aria-label={t("igdb.clientId")} autocomplete="off" spellcheck="false" />
+            <input class="input" type="password" bind:value={ui.igdbClientSecret} placeholder={t("igdb.secret")} aria-label={t("igdb.secret")} autocomplete="off" spellcheck="false" />
+            <button class="btn btn-ghost btn-small" disabled={igdbState === "checking"} onclick={checkIgdb}>{t("igdb.check")}</button>
+          </div>
+          {#if igdbState === "ok"}<span class="help ok">{t("igdb.ok")}</span>{:else if igdbState === "fail"}<span class="help warn">{t("igdb.fail")}</span>{/if}
+          <span class="help">{t("igdb.help")}</span>
         </div>
         <button class="btn btn-ghost btn-small" style="align-self:flex-start" onclick={clearArt}><Icon name="refresh" size={14} />{t("art.clear")}</button>
       </div>
@@ -697,6 +718,7 @@
   .theme-name { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 2px; font-size: 13px; font-weight: 600; color: var(--text); }
   .theme-name :global(svg) { color: var(--accent); }
 
+  .help.ok { color: var(--ok, var(--accent)); }
   .providers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .providers li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
   .providers li:last-child { border-bottom: 0; }

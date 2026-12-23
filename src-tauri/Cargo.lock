@@ -2416,12 +2416,14 @@ dependencies = [
  "libc",
  "ludusavi",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
  "walkdir",
 ]
 
