@@ -341,7 +341,7 @@
       <div class="error-banner"><Icon name="warn" /> {error} <button class="btn btn-ghost btn-small" onclick={refresh}>{t("action.retry")}</button></div>
     {/if}
     {#if view === "settings" && draft}
-      <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onOpenCustom={() => open("custom")} {notify} />
+      <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onOpenCustom={(name) => (typeof name === "string" ? customize(name) : open("custom"))} {notify} />
     {:else if view === "custom" && draft}
       <CustomGames bind:config={draft} {games} bind:focus={customFocus} />
     {:else if current}

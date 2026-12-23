@@ -92,6 +92,24 @@
     if (store === "lutris") root.database ??= null;
     else delete root.database;
   }
+  /** Un chemin pris dans un préfixe Wine (…/drive_c/…) n'est pas une source : c'est le dossier de sauvegarde d'un jeu. */
+  const insidePrefix = (path) => /\/drive_c(\/|$)/.test(path ?? "") && !/\/drive_c\/?$/.test(path ?? "");
+  const prefixOf = (path) => path.slice(0, path.indexOf("/drive_c"));
+
+  /** Transforme une source mal placée en jeu personnalisé qui sauvegarde ce dossier. */
+  function rootToCustomGame(i) {
+    const path = config.roots[i].path.replace(/\/+$/, "");
+    const guess = path.split("/").pop().replace(/([a-z])([A-Z])/g, "$1 $2");
+    let entry = config.customGames.find((g) => g.name === guess);
+    if (!entry) {
+      entry = { name: guess, integration: "extend", files: [], registry: [], installDir: [], winePrefix: [] };
+      config.customGames.push(entry);
+    }
+    if (!entry.files.includes(path)) entry.files.push(path);
+    config.roots.splice(i, 1);
+    onOpenCustom(guess);
+  }
+
   async function detectRoots() {
     const found = await api.detectRoots();
     const known = new Set(config.roots.map((r) => r.path));
@@ -388,6 +406,16 @@
               <div class="root-path">
                 <PathField bind:value={root.path} label={t("sources.path")} onremove={() => config.roots.splice(i, 1)} />
               </div>
+              {#if insidePrefix(root.path)}
+                <div class="root-path wide misplaced">
+                  <Icon name="warn" size={15} />
+                  <span>{t("sources.insidePrefix")}</span>
+                  <span class="fixes">
+                    <button class="btn btn-ghost btn-small" onclick={() => rootToCustomGame(i)}>{t("sources.makeCustom")}</button>
+                    <button class="btn btn-ghost btn-small" onclick={() => (root.path = prefixOf(root.path))}>{t("sources.usePrefix")}</button>
+                  </span>
+                </div>
+              {/if}
               {#if root.store === "lutris"}
                 <div class="root-path wide">
                   <PathField bind:value={root.database} file label="pga.db" placeholder={t("sources.lutrisDb")} />
@@ -654,6 +682,9 @@
   .store { width: 160px; flex: none; }
   .root-path { flex: 1 1 260px; min-width: 0; }
   .root-path.wide { flex-basis: 100%; }
+  .misplaced { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-text); font-size: 12.5px; line-height: 1.45; }
+  .misplaced > span:nth-child(2) { flex: 1 1 260px; }
+  .misplaced .fixes { display: flex; gap: 6px; flex-wrap: wrap; }
   .redirect { display: grid; grid-template-columns: minmax(120px, 150px) 1fr 16px 1fr 34px; gap: 8px; align-items: center; color: var(--muted); }
   .redirect :global(svg) { transform: rotate(-90deg); }
 
