@@ -22,9 +22,14 @@ cp src-tauri/target/x86_64-pc-windows-msvc/release/chronicle.exe "$OUT/Chronicle
 
 if command -v makensis >/dev/null; then
   echo "==> Windows installer (NSIS)"
+  # When cross-compiling from Linux, Tauri asks makensis for the 32-bit stubs, which are not
+  # shipped by the AUR package. Let Tauri generate installer.nsi, then switch it to amd64.
   npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis \
-    --config '{"bundle":{"active":true}}'
-  cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe "$OUT/Chronicle-windows-setup.exe"
+    --config '{"bundle":{"active":true}}' || true
+  NSI=src-tauri/target/x86_64-pc-windows-msvc/release/nsis/x64
+  sed -i 's/^\xef\xbb\xbfTarget x86-unicode/\xef\xbb\xbfTarget amd64-unicode/; s#Plugins/x86-unicode#Plugins/amd64-unicode#' "$NSI/installer.nsi"
+  (cd "$NSI" && makensis -V2 installer.nsi)
+  cp "$NSI/nsis-output.exe" "$OUT/Chronicle-windows-setup.exe"
 else
   echo "==> makensis not found: skipping the Windows installer"
 fi
