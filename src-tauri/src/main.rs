@@ -4,12 +4,16 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod art;
+mod cloud;
+mod settings;
+mod tray;
+
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
-use base64::Engine;
 use ludusavi::{
     api::{Finality, Ludusavi, parameters},
     lang::TRANSLATOR,
@@ -23,17 +27,17 @@ struct AppState {
     manifest: Mutex<Option<Manifest>>,
 }
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
-fn err(e: impl std::fmt::Debug) -> String {
+pub(crate) fn err(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
 
-fn api_err(e: ludusavi::prelude::Error) -> String {
+pub(crate) fn api_err(e: ludusavi::prelude::Error) -> String {
     TRANSLATOR.handle_error(&e)
 }
 
-fn load_config() -> CmdResult<Config> {
+pub(crate) fn load_config() -> CmdResult<Config> {
     Config::load().map_err(api_err)
 }
 
@@ -61,7 +65,7 @@ fn distinct_dirs(config: &Config) -> Vec<(String, StrictPath)> {
     dirs
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
 }
 
@@ -238,62 +242,6 @@ async fn game_meta(state: tauri::State<'_, AppState>, games: Vec<String>) -> Cmd
     Ok(Value::Object(map))
 }
 
-fn steam_cache_roots() -> Vec<PathBuf> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    [
-        ".local/share/Steam/appcache/librarycache",
-        ".steam/steam/appcache/librarycache",
-        ".var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache",
-    ]
-    .iter()
-    .map(|p| Path::new(&home).join(p))
-    .filter(|p| p.is_dir())
-    .collect()
-}
-
-fn find_named(dir: &Path, names: &[&str], depth: u8) -> Option<PathBuf> {
-    for name in names {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    if depth == 0 {
-        return None;
-    }
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        if entry.path().is_dir()
-            && let Some(found) = find_named(&entry.path(), names, depth - 1)
-        {
-            return Some(found);
-        }
-    }
-    None
-}
-
-/// Image d'un jeu : d'abord le cache local de Steam (hors ligne), sinon le CDN public de Steam.
-#[tauri::command]
-async fn artwork(steam_id: u32, kind: String) -> CmdResult<Option<String>> {
-    blocking(move || {
-        let (names, remote): (&[&str], &str) = match kind.as_str() {
-            "hero" => (&["library_hero.jpg"], "library_hero.jpg"),
-            _ => (&["library_600x900.jpg", "library_capsule.jpg"], "library_600x900.jpg"),
-        };
-        for root in steam_cache_roots() {
-            if let Some(path) = find_named(&root.join(steam_id.to_string()), names, 1)
-                && let Ok(bytes) = std::fs::read(&path)
-            {
-                let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-                return Ok(Some(format!("data:image/jpeg;base64,{b64}")));
-            }
-        }
-        Ok(Some(format!(
-            "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{steam_id}/{remote}"
-        )))
-    })
-    .await
-}
-
 #[tauri::command]
 fn open_path(path: String) -> CmdResult<()> {
     let target = Path::new(&path);
@@ -315,7 +263,13 @@ fn main() {
         *ludusavi::prelude::CONFIG_DIR.lock().unwrap() = Some(PathBuf::from(dir));
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .setup(|app| {
+            tray::setup(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             get_config,
             list_backups,
@@ -323,8 +277,19 @@ fn main() {
             back_up,
             restore,
             game_meta,
-            artwork,
-            open_path
+            open_path,
+            art::artwork,
+            art::clear_artwork_cache,
+            settings::save_config,
+            settings::languages,
+            settings::translations,
+            settings::ui_settings,
+            settings::save_ui_settings,
+            settings::detect_roots,
+            cloud::cloud_status,
+            cloud::cloud_configure,
+            cloud::cloud_remove,
+            cloud::cloud_sync
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Ludusavi");

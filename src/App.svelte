@@ -1,10 +1,14 @@
 <script>
   import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { applyTheme } from "./lib/themes.js";
   import { api, buildGames, formatBytes, relative, shortPath } from "./lib/api.js";
+  import { i18n, setLanguage, t } from "./lib/i18n.svelte.js";
   import Cover from "./lib/Cover.svelte";
   import Icon from "./lib/Icon.svelte";
   import GameDetail from "./lib/GameDetail.svelte";
   import Settings from "./lib/Settings.svelte";
+  import CustomGames from "./lib/CustomGames.svelte";
   import RestoreDialog from "./lib/RestoreDialog.svelte";
 
   let cfg = $state(null);
@@ -13,32 +17,39 @@
   let meta = $state({});
   let scanning = $state(false);
   let error = $state(null);
-  let view = $state("games");
+  let view = $state("games"); // games | settings | custom
+  let settingsSection = $state("general");
+  let customFocus = $state(null);
   let selected = $state(null);
   let query = $state("");
-  let busy = $state(null); // { label }
+  let busy = $state(null);
   let toast = $state(null);
-  let restoring = $state(null); // { game, entry }
+  let restoring = $state(null);
   let now = $state(new Date());
+  let menuOpen = $state(false);
+  let draft = $state(null);
+  let saving = $state(false);
   let searchEl;
 
+  const dirty = $derived(!!draft && !!cfg && stable(draft) !== stable(cfg.config));
   const games = $derived(buildGames(scanResult, backupDirs, meta, cfg?.config));
   const filtered = $derived(
     query.trim() ? games.filter((g) => g.display.toLowerCase().includes(query.trim().toLowerCase())) : games,
   );
-  const groups = $derived([
-    { id: "changed", title: "À sauvegarder", tone: "changed", items: filtered.filter((g) => g.status.key === "changed" || g.status.key === "new") },
-    { id: "pending", title: "En cours d'analyse", items: filtered.filter((g) => g.status.key === "pending") },
-    { id: "ok", title: "À jour", items: filtered.filter((g) => g.status.key === "ok") },
-    { id: "absent", title: "Sauvegardés, absents de ce PC", items: filtered.filter((g) => g.status.key === "absent") },
-    { id: "off", title: "Désactivés", items: filtered.filter((g) => g.status.key === "off") },
-  ].filter((g) => g.items.length));
+  const groups = $derived(
+    [
+      { id: "changed", title: t("group.toBackUp"), tone: "changed", items: filtered.filter((g) => g.status.key === "changed" || g.status.key === "new") },
+      { id: "pending", title: t("group.scanning"), items: filtered.filter((g) => g.status.key === "pending") },
+      { id: "ok", title: t("group.upToDate"), items: filtered.filter((g) => g.status.key === "ok") },
+      { id: "absent", title: t("group.absent"), items: filtered.filter((g) => g.status.key === "absent") },
+      { id: "off", title: t("group.disabled"), items: filtered.filter((g) => g.status.key === "off") },
+    ].filter((g) => g.items.length),
+  );
   const flat = $derived(groups.flatMap((g) => g.items));
   const current = $derived(games.find((g) => g.name === selected) ?? null);
   const pendingBackup = $derived(games.filter((g) => g.status.key === "changed" || g.status.key === "new"));
   const totalBytes = $derived(games.reduce((t, g) => t + g.bytes, 0));
   const nextRun = $derived(cfg?.timer?.NextElapseUSecRealtime ? new Date(cfg.timer.NextElapseUSecRealtime * 1000) : null);
-  const lastRun = $derived(cfg?.timer?.LastTriggerUSec ? new Date(cfg.timer.LastTriggerUSec * 1000) : null);
 
   $effect(() => {
     if (!selected && flat.length) selected = flat[0].name;
@@ -68,10 +79,15 @@
     }
   }
 
+  async function loadConfig() {
+    cfg = await api.config();
+    await setLanguage(cfg.config.language);
+  }
+
   async function refresh() {
     error = null;
     try {
-      cfg = await api.config();
+      await loadConfig();
       await loadBackups();
     } catch (e) {
       error = String(e);
@@ -85,13 +101,14 @@
   }
 
   async function backUp(names) {
-    busy = { label: names.length === 1 ? `Sauvegarde de ${names[0]}…` : `Sauvegarde de ${names.length} jeux…` };
+    busy = { label: names.length === 1 ? t("busy.backingUpOne", { name: names[0] }) : t("busy.backingUpMany", { n: names.length }) };
     try {
       const out = await api.backUp(names);
       const failed = out?.errors?.someGamesFailed;
-      notify(failed ? "Sauvegarde terminée avec des erreurs" : `${names.length === 1 ? names[0] : names.length + " jeux"} sauvegardé${names.length > 1 ? "s" : ""}`, failed ? "warn" : "ok");
+      notify(failed ? t("toast.backupErrors") : names.length === 1 ? t("toast.backedUpOne", { name: names[0] }) : t("toast.backedUpMany", { n: names.length }), failed ? "warn" : "ok");
       cfg = await api.config();
       await loadBackups();
+      now = new Date();
       await runScan();
     } catch (e) {
       notify(String(e), "warn");
@@ -102,23 +119,94 @@
 
   async function restored(name) {
     restoring = null;
-    notify(`${name} restauré`);
+    notify(t("toast.restored", { name }));
     await runScan();
   }
 
+  function open(target, section) {
+    menuOpen = false;
+    if ((target === "settings" || target === "custom") && !draft && cfg) draft = structuredClone($state.snapshot(cfg.config));
+    if (section) settingsSection = section;
+    if (document.activeElement === searchEl) searchEl.blur();
+    view = target;
+  }
+
+  function customize(gameName) {
+    open("custom");
+    customFocus = gameName;
+  }
+
+  async function save() {
+    saving = true;
+    try {
+      const saved = await api.saveConfig(normalize($state.snapshot(draft)));
+      cfg = { ...cfg, config: saved, backupPath: saved.backup.path, restorePath: saved.restore.path };
+      draft = structuredClone(saved);
+      await setLanguage(saved.language);
+      notify(t("toast.saved"));
+      await loadBackups();
+      runScan();
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** JSON indépendant de l'ordre des clés, pour comparer brouillon et config enregistrée. */
+  function stable(v) {
+    return JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  }
+
+  /** Retire les lignes vides laissées dans les formulaires avant d'écrire config.yaml. */
+  function normalize(c) {
+    const filled = (xs) => (xs ?? []).map((x) => (typeof x === "string" ? x.trim() : x)).filter(Boolean);
+    c.roots = c.roots.filter((r) => r.path?.trim()).map((r) => (r.store === "lutris" ? { ...r, database: r.database?.trim() || null } : r));
+    c.backup.filter.ignoredPaths = filled(c.backup.filter.ignoredPaths);
+    c.redirects = c.redirects.filter((r) => r.source?.trim() && r.target?.trim());
+    c.manifest.secondary = (c.manifest.secondary ?? []).filter((m) => (m.url ?? m.path ?? "").trim());
+    c.runtime.threads = c.runtime.threads == null ? null : Math.max(1, Math.round(Number(c.runtime.threads)) || 1);
+    for (const g of c.customGames) {
+      for (const k of ["files", "registry", "installDir", "winePrefix", "executables"]) if (g[k]) g[k] = filled(g[k]);
+      if (g.alias === "") delete g.alias;
+    }
+    c.customGames = c.customGames.filter((g) => g.name?.trim());
+    return c;
+  }
+
+  function discard() {
+    draft = structuredClone($state.snapshot(cfg.config));
+  }
+
   function onKey(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Escape" && menuOpen) {
+      menuOpen = false;
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "f") {
       e.preventDefault();
       view = "games";
       setTimeout(() => searchEl?.focus());
       return;
     }
-    if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+    if (mod && e.key === ",") {
+      e.preventDefault();
+      open("settings");
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "s" && dirty) {
+      e.preventDefault();
+      save();
+      return;
+    }
+    if (e.key === "F5" || (mod && e.key.toLowerCase() === "r")) {
       e.preventDefault();
       refresh();
       return;
     }
-    if (view !== "games" || restoring || (e.target.tagName === "INPUT" && !["ArrowDown", "ArrowUp"].includes(e.key))) return;
+    const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName);
+    if (view !== "games" || restoring || (typing && e.target !== searchEl)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const i = flat.findIndex((g) => g.name === selected);
@@ -130,28 +218,62 @@
     }
   }
 
+  /** « Sauvegarder maintenant » depuis l'icône de notification : comme le timer, tous les jeux modifiés. */
+  async function trayBackup() {
+    if (busy) return;
+    await runScan();
+    const names = pendingBackup.map((g) => g.name);
+    if (names.length) await backUp(names);
+    else notify(t("footer.allUpToDate"));
+  }
+
   onMount(() => {
     refresh();
-    const t = setInterval(() => (now = new Date()), 30000);
-    return () => clearInterval(t);
+    api.uiSettings().then((u) => u?.theme && applyTheme(u.theme)).catch(() => {});
+    const unlisten = listen("tray-backup", trayBackup);
+    const timer = setInterval(() => (now = new Date()), 30000);
+    return () => {
+      clearInterval(timer);
+      unlisten.then((f) => f());
+    };
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onclick={() => (menuOpen = false)} />
 
-<div class="shell">
-  <aside aria-label="Jeux">
+<div class="shell" lang={i18n.lang}>
+  <aside aria-label={t("aside.label")}>
     <div class="top">
       <div class="brand-row">
-        <span class="brand">Ludusavi</span>
-        <nav aria-label="Sections" class="tabs">
-          <button class:active={view === "games"} onclick={() => (view = "games")}>Jeux</button>
-          <button class:active={view === "settings"} onclick={() => (view = "settings")}>Réglages</button>
-        </nav>
+        <button class="brand" onclick={() => (view = "games")}>Ludusavi</button>
+        <div class="menu-wrap">
+          <button
+            class="gear"
+            class:active={view !== "games"}
+            aria-label={t("menu.open")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            title={t("menu.open")}
+            onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen; }}
+          >
+            <Icon name="gear" size={18} />
+            {#if dirty}<span class="badge" aria-hidden="true"></span>{/if}
+          </button>
+          {#if menuOpen}
+            <div class="menu" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
+              <button role="menuitem" onclick={() => open("settings")}><Icon name="gear" size={15} />{t("menu.settings")}<kbd>Ctrl ,</kbd></button>
+              <button role="menuitem" onclick={() => open("custom")}><Icon name="games" size={15} />{t("menu.customGames")}</button>
+              <button role="menuitem" onclick={() => open("settings", "cloud")}><Icon name="cloud" size={15} />{t("menu.cloud")}</button>
+              <div class="sep"></div>
+              <button role="menuitem" onclick={() => { menuOpen = false; refresh(); }}><Icon name="refresh" size={15} />{t("menu.rescan")}<kbd>F5</kbd></button>
+              <button role="menuitem" onclick={() => { menuOpen = false; api.openPath(cfg?.configPath); }}><Icon name="folder" size={15} />{t("menu.openConfig")}</button>
+            </div>
+          {/if}
+        </div>
       </div>
       <label class="search">
         <Icon name="search" size={15} />
-        <input bind:this={searchEl} bind:value={query} placeholder="Filtrer {games.length} jeux" aria-label="Filtrer les jeux" onfocus={() => (view = "games")} />
+        <input bind:this={searchEl} bind:value={query} placeholder={t("search.placeholder", { n: games.length })} aria-label={t("search.label")} onclick={() => (view = "games")} oninput={() => (view = "games")} />
         <kbd>Ctrl F</kbd>
       </label>
     </div>
@@ -177,21 +299,21 @@
               <span class="row-title">{g.display}</span>
               <span class="row-sub">
                 {#if g.status.key === "changed" || g.status.key === "new"}
-                  {g.changes.length} fichier{g.changes.length > 1 ? "s" : ""} · {relative(g.lastBackup, now)}
+                  {t("row.files", { n: g.changes.length })} · {g.lastBackup ? relative(g.lastBackup, now) : t("row.never")}
                 {:else if g.lastBackup}
                   {relative(g.lastBackup, now)}
                 {:else}
-                  Jamais sauvegardé
+                  {t("row.neverBackedUp")}
                 {/if}
               </span>
             </span>
-            {#if g.status.key === "changed"}<span class="dot changed" title="Modifié"></span>{/if}
-            {#if g.status.key === "new"}<span class="dot new" title="Nouveau"></span>{/if}
+            {#if g.status.key === "changed"}<span class="dot changed" title={t("status.changed")}></span>{/if}
+            {#if g.status.key === "new"}<span class="dot new" title={t("status.new")}></span>{/if}
           </button>
         {/each}
       {/each}
       {#if scanning}
-        <div class="scan-note"><span class="spin"><Icon name="loader" size={14} /></span>Analyse des sauvegardes sur ce PC…</div>
+        <div class="scan-note"><span class="spin"><Icon name="loader" size={14} /></span>{t("scan.running")}</div>
       {/if}
     </div>
 
@@ -200,26 +322,28 @@
         <span class="dot" class:ok={cfg?.timer?.ActiveState === "active"}></span>
         <span>
           {#if cfg?.timer?.ActiveState === "active" && nextRun}
-            Prochaine sauvegarde {relative(nextRun, now)}
+            {t("footer.next", { when: relative(nextRun, now) })}
           {:else}
-            Sauvegarde automatique inactive
+            {t("footer.inactive")}
           {/if}
           <small title={cfg?.backupPath}>{shortPath(cfg?.backupPath ?? "")} · {formatBytes(totalBytes)}</small>
         </span>
       </div>
       <button class="btn btn-primary" style="width:100%;justify-content:center" disabled={!pendingBackup.length || !!busy} onclick={() => backUp(pendingBackup.map((g) => g.name))}>
         <Icon name="save" size={16} stroke={2.4} />
-        {pendingBackup.length ? `Sauvegarder ${pendingBackup.length} modifié${pendingBackup.length > 1 ? "s" : ""}` : "Tout est à jour"}
+        {pendingBackup.length ? t("footer.backUpN", { n: pendingBackup.length }) : t("footer.allUpToDate")}
       </button>
     </footer>
   </aside>
 
   <main>
     {#if error}
-      <div class="error-banner"><Icon name="warn" /> {error} <button class="btn btn-ghost btn-small" onclick={refresh}>Réessayer</button></div>
+      <div class="error-banner"><Icon name="warn" /> {error} <button class="btn btn-ghost btn-small" onclick={refresh}>{t("action.retry")}</button></div>
     {/if}
-    {#if view === "settings"}
-      <Settings {cfg} {games} onRefresh={refresh} />
+    {#if view === "settings" && draft}
+      <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onOpenCustom={() => open("custom")} {notify} />
+    {:else if view === "custom" && draft}
+      <CustomGames bind:config={draft} {games} bind:focus={customFocus} />
     {:else if current}
       {#key current.name}
         <GameDetail
@@ -231,10 +355,21 @@
           busy={!!busy}
           onBackUp={() => backUp([current.name])}
           onRestore={(entry) => (restoring = { game: current, entry })}
+          onCustomize={() => customize(current.name)}
         />
       {/key}
     {:else if backupDirs}
-      <div class="empty">Aucun jeu.</div>
+      <div class="empty">{t("empty.noGames")}</div>
+    {/if}
+
+    {#if dirty && view !== "games"}
+      <div class="savebar" role="region" aria-label={t("save.region")}>
+        <span>{t("save.unsaved")}</span>
+        <button class="btn btn-ghost btn-small" onclick={discard} disabled={saving}>{t("action.discard")}</button>
+        <button class="btn btn-primary btn-small" onclick={save} disabled={saving}>
+          {#if saving}<span class="spin" style="display:inline-flex"><Icon name="loader" size={14} /></span>{/if}{t("action.save")}<kbd class="on-accent">Ctrl S</kbd>
+        </button>
+      </div>
     {/if}
   </main>
 </div>
@@ -252,34 +387,37 @@
 
 <style>
   .shell { display: flex; height: 100%; }
-  aside {
-    width: 330px;
-    flex: none;
-    border-right: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .top { padding: 20px 18px 12px; display: flex; flex-direction: column; gap: 14px; }
+  aside { width: 330px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .top { padding: 18px 18px 12px; display: flex; flex-direction: column; gap: 14px; }
   .brand-row { display: flex; align-items: center; justify-content: space-between; }
-  .brand { font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: -0.01em; }
-  .tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg-raised); border-radius: 10px; }
-  .tabs button { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
-  .tabs button:hover { color: var(--text); }
-  .tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--bg-raised); color: var(--faint); border: 1px solid transparent; }
+  .brand { font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: -0.01em; padding: 4px 2px; }
+  .menu-wrap { position: relative; }
+  .gear { position: relative; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: background .12s, color .12s; }
+  .gear:hover, .gear[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+  .gear.active { color: var(--accent); }
+  .badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--changed); box-shadow: 0 0 0 2px var(--bg); }
+  .menu {
+    position: absolute; top: 44px; right: 0; z-index: 40; width: 250px; padding: 6px;
+    background: var(--overlay); border: 1px solid var(--line-strong); border-radius: 14px;
+    box-shadow: 0 18px 50px var(--shadow); display: flex; flex-direction: column; gap: 2px;
+  }
+  .menu button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; text-align: left; font-size: 13.5px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--hover); }
+  .menu button :global(svg) { color: var(--muted); }
+  .menu kbd { margin-left: auto; }
+  .menu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
+  .search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--raised); color: var(--faint); border: 1px solid transparent; }
   .search:focus-within { border-color: var(--line-strong); }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: inherit; }
   .search input::placeholder { color: var(--faint); }
-  kbd { font: 600 10px/1 "Inter Variable", sans-serif; color: var(--faint); border: 1px solid var(--line-strong); border-radius: 5px; padding: 3px 5px; }
 
   .list { flex: 1; overflow-y: auto; padding: 0 10px 12px; display: flex; flex-direction: column; gap: 2px; }
   .group { padding: 14px 10px 6px; display: flex; justify-content: space-between; color: var(--faint); }
   .group span { font-weight: 600; }
   .group.tone-changed { color: var(--changed); }
   .row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 10px; text-align: left; width: 100%; transition: background 0.12s; }
-  .row:hover { background: var(--bg-hover); }
-  .row.selected { background: var(--bg-active); }
+  .row:hover { background: var(--hover); }
+  .row.selected { background: var(--active); }
   .row.dim :global(.thumb) { opacity: 0.55; filter: saturate(0.6); }
   .row.dim .row-title { color: var(--muted); }
   .row :global(.thumb) { width: 32px; height: 48px; border-radius: 5px; flex: none; font-size: 11px; }
@@ -289,7 +427,7 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
   .dot.changed { background: var(--changed); }
   .dot.new { background: var(--new); }
-  .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px rgba(125, 211, 192, 0.15); }
+  .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .scan-note { display: flex; align-items: center; gap: 8px; padding: 14px 10px; color: var(--muted); font-size: 12px; }
   .scan-note .spin, .busy .spin { display: inline-flex; }
 
@@ -301,16 +439,21 @@
 
   main { flex: 1; min-width: 0; overflow-y: auto; position: relative; }
   .empty { padding: 60px; color: var(--muted); }
-  .error-banner { margin: 16px 24px 0; padding: 12px 16px; border-radius: 12px; background: #2a1715; color: var(--danger); display: flex; gap: 10px; align-items: center; }
+  .error-banner { margin: 16px 24px 0; padding: 12px 16px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); display: flex; gap: 10px; align-items: center; }
   .error-banner button { margin-left: auto; }
+  .savebar {
+    position: sticky; bottom: 18px; margin: 0 auto 18px; width: fit-content; z-index: 30;
+    display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 14px;
+    background: var(--overlay); border: 1px solid var(--line-strong); box-shadow: 0 12px 40px var(--shadow); font-weight: 600;
+  }
+  .savebar span { margin-right: 8px; color: var(--changed); }
+  kbd.on-accent { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); }
 
   .busy, .toast {
     position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 10px;
-    padding: 12px 18px; border-radius: 14px;
-    background: #1d262d; border: 1px solid var(--line-strong);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-    font-weight: 600; z-index: 50;
+    display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 14px;
+    background: var(--overlay); border: 1px solid var(--line-strong); box-shadow: 0 12px 40px var(--shadow);
+    font-weight: 600; z-index: 50; max-width: 80vw;
   }
   .toast { color: var(--accent); }
   .toast.warn { color: var(--changed); }

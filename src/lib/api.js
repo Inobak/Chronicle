@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { i18n } from "./i18n.svelte.js";
 
 export const api = {
   config: () => invoke("get_config"),
@@ -7,8 +8,19 @@ export const api = {
   backUp: (games) => invoke("back_up", { games }),
   restore: (game, dir, backup, preview) => invoke("restore", { game, dir, backup, preview }),
   gameMeta: (games) => invoke("game_meta", { games }),
-  artwork: (steamId, kind) => invoke("artwork", { steamId, kind }),
+  artwork: (steamId, name, kind) => invoke("artwork", { steamId, name, kind }),
+  clearArtwork: () => invoke("clear_artwork_cache"),
   openPath: (path) => invoke("open_path", { path }),
+  saveConfig: (config) => invoke("save_config", { config }),
+  languages: () => invoke("languages"),
+  translations: (language) => invoke("translations", { language }),
+  uiSettings: () => invoke("ui_settings"),
+  saveUiSettings: (settings) => invoke("save_ui_settings", { settings }),
+  detectRoots: () => invoke("detect_roots"),
+  cloudStatus: () => invoke("cloud_status"),
+  cloudConfigure: (remote, password) => invoke("cloud_configure", { remote, password }),
+  cloudRemove: () => invoke("cloud_remove"),
+  cloudSync: (direction, preview) => invoke("cloud_sync", { direction, preview }),
 };
 
 const STATUS = {
@@ -96,29 +108,32 @@ function commonDir(paths) {
   return first.slice(0, i).join("/") || "/";
 }
 
+const loc = () => i18n.lang || "fr-FR";
+const units = { "fr-FR": ["o", "Ko", "Mo", "Go"] };
+
 export function formatBytes(n) {
   if (n == null) return "";
-  const units = ["o", "Ko", "Mo", "Go"];
+  const u = units[loc()] ?? ["B", "KB", "MB", "GB"];
   let i = 0;
   let v = n;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return `${v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 && i > 0 ? 1 : 0 })} ${units[i]}`;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toLocaleString(loc(), { maximumFractionDigits: v < 10 && i > 0 ? 1 : 0 })} ${u[i]}`;
 }
 
-const rtf = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
 export function relative(date, now = new Date()) {
-  if (!date) return "jamais";
+  if (!date) return "—";
+  const rtf = new Intl.RelativeTimeFormat(loc(), { numeric: "auto" });
   const s = (date - now) / 1000;
   const abs = Math.abs(s);
-  if (abs < 60) return rtf.format(Math.round(s), "second");
+  if (abs < 60) return rtf.format(0, "second");
   if (abs < 3600) return rtf.format(Math.round(s / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(s / 3600), "hour");
   if (abs < 86400 * 7) return rtf.format(Math.round(s / 86400), "day");
-  return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined }).format(date);
+  return new Intl.DateTimeFormat(loc(), { day: "numeric", month: "short", year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined }).format(date);
 }
 
-const full = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-export const fullDate = (d) => full.format(d);
+export const fullDate = (d) =>
+  new Intl.DateTimeFormat(loc(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
 
 export function shortPath(p) {
   const home = "/home/";

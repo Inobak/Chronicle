@@ -1,0 +1,218 @@
+//! Jaquettes et bannières.
+//!
+//! Ordre de recherche, avec un cache disque persistant (~/.cache/ludusavi-ui/art) :
+//! 1. le cache disque ;
+//! 2. le cache local de Steam (appcache/librarycache) ;
+//! 3. SteamGridDB, si une clé d'API est configurée (marche aussi pour les jeux hors Steam) ;
+//! 4. le CDN public de Steam.
+
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+use base64::Engine;
+use serde_json::Value;
+
+use crate::{CmdResult, blocking, err, settings};
+
+const MISS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+
+fn cache_dir() -> PathBuf {
+    dirs::cache_dir()
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("ludusavi-ui/art")
+}
+
+fn slug(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect();
+    s.split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+fn data_uri(bytes: &[u8]) -> String {
+    let mime = if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/jpeg"
+    };
+    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+fn is_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\xFF\xD8") || bytes.starts_with(b"\x89PNG") || (bytes.len() > 12 && &bytes[8..12] == b"WEBP")
+}
+
+fn steam_cache_roots() -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else { return vec![] };
+    [
+        ".local/share/Steam/appcache/librarycache",
+        ".steam/steam/appcache/librarycache",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache",
+    ]
+    .iter()
+    .map(|p| home.join(p))
+    .filter(|p| p.is_dir())
+    .collect()
+}
+
+fn find_named(dir: &Path, names: &[&str], depth: u8) -> Option<PathBuf> {
+    for name in names {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    if depth == 0 {
+        return None;
+    }
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        if entry.path().is_dir()
+            && let Some(found) = find_named(&entry.path(), names, depth - 1)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn client() -> Option<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .user_agent("ludusavi-ui")
+        .build()
+        .ok()
+}
+
+fn download(client: &reqwest::blocking::Client, url: &str) -> Option<Vec<u8>> {
+    let resp = client.get(url).send().ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().ok()?.to_vec();
+    is_image(&bytes).then_some(bytes)
+}
+
+fn steamgriddb(client: &reqwest::blocking::Client, key: &str, steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
+    let api = "https://www.steamgriddb.com/api/v2";
+    let get = |url: String| -> Option<Value> {
+        let resp = client.get(url).bearer_auth(key).send().ok()?;
+        resp.status().is_success().then(|| resp.json::<Value>().ok()).flatten()
+    };
+    let target = match steam_id {
+        Some(id) => format!("steam/{id}"),
+        None => {
+            let found = get(format!("{api}/search/autocomplete/{}", urlencode(name)))?;
+            let id = found["data"].as_array()?.first()?["id"].as_u64()?;
+            format!("game/{id}")
+        }
+    };
+    let query = if hero {
+        format!("{api}/heroes/{target}?dimensions=1920x620,3840x1240")
+    } else {
+        format!("{api}/grids/{target}?dimensions=600x900&types=static")
+    };
+    let found = get(query)?;
+    let url = found["data"].as_array()?.first()?["url"].as_str()?.to_string();
+    download(client, &url)
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn lookup(steam_id: Option<u32>, name: &str, hero: bool) -> Option<Vec<u8>> {
+    // Cache local de Steam.
+    if let Some(id) = steam_id {
+        let names: &[&str] = if hero {
+            &["library_hero.jpg"]
+        } else {
+            &["library_600x900.jpg", "library_capsule.jpg"]
+        };
+        for root in steam_cache_roots() {
+            if let Some(path) = find_named(&root.join(id.to_string()), names, 1)
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                return Some(bytes);
+            }
+        }
+    }
+
+    let client = client()?;
+
+    let key = settings::read_ui_settings().steam_grid_db_key;
+    if !key.trim().is_empty()
+        && let Some(bytes) = steamgriddb(&client, key.trim(), steam_id, name, hero)
+    {
+        return Some(bytes);
+    }
+
+    let id = steam_id?;
+    let file = if hero { "library_hero.jpg" } else { "library_600x900.jpg" };
+    download(
+        &client,
+        &format!("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{file}"),
+    )
+}
+
+#[tauri::command]
+pub async fn artwork(steam_id: Option<u32>, name: String, kind: String) -> CmdResult<Option<String>> {
+    blocking(move || {
+        let hero = kind == "hero";
+        let key = match steam_id {
+            Some(id) => format!("steam-{id}"),
+            None => format!("name-{}", slug(&name)),
+        };
+        let dir = cache_dir();
+        let file = dir.join(format!("{key}-{}.img", if hero { "hero" } else { "cover" }));
+        let miss = file.with_extension("miss");
+
+        if let Ok(bytes) = std::fs::read(&file) {
+            return Ok(Some(data_uri(&bytes)));
+        }
+        if let Ok(meta) = std::fs::metadata(&miss)
+            && meta
+                .modified()
+                .ok()
+                .and_then(|m| SystemTime::now().duration_since(m).ok())
+                .is_some_and(|age| age < MISS_TTL)
+        {
+            return Ok(None);
+        }
+
+        let _ = std::fs::create_dir_all(&dir);
+        match lookup(steam_id, &name, hero) {
+            Some(bytes) => {
+                let _ = std::fs::write(&file, &bytes);
+                let _ = std::fs::remove_file(&miss);
+                Ok(Some(data_uri(&bytes)))
+            }
+            None => {
+                let _ = std::fs::write(&miss, b"");
+                Ok(None)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clear_artwork_cache() -> CmdResult<()> {
+    blocking(|| {
+        let dir = cache_dir();
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).map_err(err)?;
+        }
+        Ok(())
+    })
+    .await
+}

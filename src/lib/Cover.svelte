@@ -10,9 +10,9 @@
   $effect(() => {
     failed = false;
     src = null;
-    if (!steamId) return;
-    const key = `${steamId}:${kind}`;
-    if (!cache.has(key)) cache.set(key, api.artwork(steamId, kind).catch(() => null));
+    if (!steamId && !name) return;
+    const key = `${steamId ?? name}:${kind}:${globalThis.__artEpoch ?? 0}`;
+    if (!cache.has(key)) cache.set(key, api.artwork(steamId, name, kind).catch(() => null));
     let alive = true;
     cache.get(key).then((url) => alive && (src = url));
     return () => (alive = false);
@@ -50,7 +50,7 @@
     justify-content: center;
     font-family: var(--display);
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.75);
+    color: rgba(255, 255, 255, 0.8);
     overflow: hidden;
   }
   .fallback span { font-size: 0.9em; letter-spacing: 0.02em; }

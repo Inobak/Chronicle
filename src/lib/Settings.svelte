@@ -1,129 +1,677 @@
 <script>
-  import { api, relative, shortPath } from "./api.js";
+  import { onMount } from "svelte";
+  import { api, shortPath } from "./api.js";
+  import { t } from "./i18n.svelte.js";
+  import { THEMES, applyTheme } from "./themes.js";
   import Icon from "./Icon.svelte";
+  import Toggle from "./Toggle.svelte";
+  import PathField from "./PathField.svelte";
+  import ListEditor from "./ListEditor.svelte";
 
-  let { cfg, games, onRefresh } = $props();
+  let { config = $bindable(), cfg, games, section = $bindable("general"), onCloudChanged, onOpenCustom, notify } = $props();
 
-  const c = $derived(cfg?.config ?? {});
-  const differ = $derived(cfg && cfg.backupPath !== cfg.restorePath);
-  const stores = { steam: "Steam", otherWine: "Préfixe Wine", heroic: "Heroic", lutris: "Lutris", epic: "Epic", gog: "GOG", gogGalaxy: "GOG Galaxy", legendary: "Legendary", origin: "Origin", prime: "Prime", uplay: "Ubisoft", ea: "EA", microsoft: "Microsoft", otherHome: "Dossier personnel", otherWindows: "Windows", otherLinux: "Linux", otherMac: "Mac", other: "Autre" };
-  const formats = { simple: "Simple (dossiers)", zip: "Archive zip" };
-  const timer = $derived(cfg?.timer ?? {});
-  const next = $derived(timer.NextElapseUSecRealtime ? new Date(timer.NextElapseUSecRealtime * 1000) : null);
-  const last = $derived(timer.LastTriggerUSec ? new Date(timer.LastTriggerUSec * 1000) : null);
-  const cloudExcl = $derived(Object.entries(c.backup?.filter?.cloud ?? {}).filter(([k, v]) => k !== "exclude" && v).map(([k]) => k));
-  const counts = $derived(games.reduce((m, g) => ((m[g.status.key] = (m[g.status.key] ?? 0) + 1), m), {}));
+  const SECTIONS = [
+    { id: "general", icon: "sliders" },
+    { id: "appearance", icon: "palette" },
+    { id: "storage", icon: "server" },
+    { id: "retention", icon: "layers" },
+    { id: "sources", icon: "folder" },
+    { id: "filters", icon: "filter" },
+    { id: "cloud", icon: "cloud" },
+    { id: "manifest", icon: "book" },
+    { id: "advanced", icon: "shield" },
+  ];
+
+  const STORES = ["steam", "otherWine", "heroic", "lutris", "epic", "gog", "gogGalaxy", "legendary", "faugus", "ea", "origin", "uplay", "microsoft", "prime", "otherHome", "otherLinux", "otherWindows", "otherMac", "other"];
+  const PRESETS = [
+    { id: "light", full: 1, differential: 0 },
+    { id: "balanced", full: 3, differential: 0 },
+    { id: "careful", full: 5, differential: 0 },
+    { id: "deep", full: 3, differential: 7 },
+  ];
+
+  let languages = $state([]);
+  let ui = $state({ steamGridDbKey: "", theme: "chronologie", closeToTray: false });
+  let cloud = $state(null);
+  let remoteForm = $state({ kind: "None", host: "", port: 21, username: "", password: "", url: "", provider: "Other", name: "" });
+  let cloudBusy = $state(null);
+  let syncPreview = $state(null);
+  let perGamePick = $state("");
+
+  const sameDirs = $derived(config.restore.path === config.backup.path);
+  const retentionPreset = $derived(
+    PRESETS.find((p) => p.full === config.backup.retention.full && p.differential === config.backup.retention.differential)?.id ?? "custom",
+  );
+  const overrides = $derived(config.customGames.filter((c) => c.retention));
+  const remoteKind = $derived(cloud?.remote ? Object.keys(cloud.remote)[0] : "None");
+  const rcloneUnsaved = $derived(
+    config.apps.rclone.path !== cfg.config.apps.rclone.path || config.apps.rclone.arguments !== cfg.config.apps.rclone.arguments,
+  );
+
+  let navEl;
+
+  /** Flèches, Début et Fin pour passer d'une section à l'autre au clavier. */
+  function navKey(e) {
+    const buttons = [...navEl.querySelectorAll("button")];
+    const i = buttons.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    buttons[(j + buttons.length) % buttons.length].focus();
+  }
+
+  onMount(async () => {
+    navEl?.querySelector("button.active")?.focus();
+    languages = await api.languages();
+    const saved = await api.uiSettings();
+    ui = { ...ui, ...saved, theme: saved?.theme || "chronologie" };
+    cloud = await api.cloudStatus();
+  });
+
+  function setPreset(p) {
+    config.backup.retention = { full: p.full, differential: p.differential };
+  }
+  function clampRetention(r) {
+    r.full = Math.max(1, Math.min(255, Math.round(Number(r.full) || 1)));
+    r.differential = Math.max(0, Math.min(255, Math.round(Number(r.differential) || 0)));
+  }
+
+  function setSameDirs(on) {
+    if (on) config.restore.path = config.backup.path;
+    else config.restore.path = cfg.config.restore.path !== config.backup.path ? cfg.config.restore.path : "";
+  }
+
+  function moveRoot(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= config.roots.length) return;
+    [config.roots[i], config.roots[j]] = [config.roots[j], config.roots[i]];
+  }
+  function setStore(root, store) {
+    root.store = store;
+    if (store === "lutris") root.database ??= null;
+    else delete root.database;
+  }
+  async function detectRoots() {
+    const found = await api.detectRoots();
+    const known = new Set(config.roots.map((r) => r.path));
+    const fresh = found.filter((r) => !known.has(r.path));
+    config.roots.push(...fresh);
+    notify(fresh.length ? t("sources.detected", { n: fresh.length }) : t("sources.nothingNew"));
+  }
+
+  function addOverride() {
+    if (!perGamePick) return;
+    let entry = config.customGames.find((c) => c.name === perGamePick);
+    if (!entry) {
+      entry = { name: perGamePick, integration: "extend", files: [], registry: [], installDir: [], winePrefix: [] };
+      config.customGames.push(entry);
+    }
+    entry.retention = { ...config.backup.retention };
+    perGamePick = "";
+  }
+  function removeOverride(entry) {
+    delete entry.retention;
+    const empty = entry.integration === "extend" && !entry.files.length && !entry.registry.length && !entry.installDir.length && !entry.winePrefix.length && !entry.alias;
+    if (empty) config.customGames.splice(config.customGames.indexOf(entry), 1);
+  }
+
+  async function saveUi() {
+    await api.saveUiSettings($state.snapshot(ui));
+  }
+  function pickTheme(id) {
+    ui.theme = id;
+    applyTheme(id);
+    saveUi();
+  }
+  async function clearArt() {
+    await api.clearArtwork();
+    globalThis.__artEpoch = (globalThis.__artEpoch ?? 0) + 1;
+    notify(t("art.cleared"));
+  }
+
+  function remotePayload() {
+    const f = remoteForm;
+    switch (f.kind) {
+      case "Custom": return { Custom: { id: f.name.trim() } };
+      case "Ftp":
+      case "Smb": return { [f.kind]: { id: "", host: f.host.trim(), port: Number(f.port) || (f.kind === "Ftp" ? 21 : 445), username: f.username } };
+      case "WebDav": return { WebDav: { id: "", url: f.url.trim(), username: f.username, provider: f.provider } };
+      default: return { [f.kind]: { id: "" } };
+    }
+  }
+  async function connectRemote() {
+    cloudBusy = "connect";
+    try {
+      const saved = await api.cloudConfigure(remotePayload(), remoteForm.password || null);
+      config.cloud.remote = saved.cloud.remote;
+      remoteForm.password = "";
+      cloud = await api.cloudStatus();
+      await onCloudChanged?.();
+      config.cloud.remote = saved.cloud.remote;
+      notify(t("cloud.connected"));
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      cloudBusy = null;
+    }
+  }
+  async function disconnectRemote() {
+    cloudBusy = "remove";
+    try {
+      await api.cloudRemove();
+      config.cloud.remote = null;
+      cloud = await api.cloudStatus();
+      await onCloudChanged?.();
+      config.cloud.remote = null;
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      cloudBusy = null;
+    }
+  }
+  async function previewSync(direction) {
+    cloudBusy = direction;
+    syncPreview = null;
+    try {
+      syncPreview = { direction, changes: await api.cloudSync(direction, true) };
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      cloudBusy = null;
+    }
+  }
+  async function runSync() {
+    const direction = syncPreview.direction;
+    cloudBusy = "run";
+    try {
+      await api.cloudSync(direction, false);
+      notify(direction === "upload" ? t("cloud.uploaded") : t("cloud.downloaded"));
+      syncPreview = null;
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      cloudBusy = null;
+    }
+  }
+
+  function manifestKind(m) {
+    return "url" in m ? "remote" : "local";
+  }
+  function setManifestKind(list, i, kind) {
+    const m = list[i];
+    list[i] = kind === "remote" ? { url: "", enable: m.enable, integration: m.integration } : { path: "", enable: m.enable, integration: m.integration };
+  }
 </script>
 
-<div class="wrap">
-  <header>
-    <h1>Réglages</h1>
-    <p>Lus depuis <button class="inline" onclick={() => api.openPath(cfg?.configPath)}>{shortPath(cfg?.configPath ?? "")}</button>, le même fichier que Ludusavi. Cette version les affiche en lecture seule.</p>
-    <button class="btn btn-ghost btn-small" onclick={onRefresh}><Icon name="refresh" size={14} />Relire</button>
-  </header>
+<div class="settings">
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <nav class="subnav" aria-label={t("settings.title")} bind:this={navEl} onkeydown={navKey}>
+    <h1>{t("settings.title")}</h1>
+    {#each SECTIONS as s}
+      <button class:active={section === s.id} tabindex={section === s.id ? 0 : -1} onclick={() => (section = s.id)} aria-current={section === s.id ? "page" : undefined}>
+        <Icon name={s.icon} size={16} />{t(`settings.${s.id}`)}
+      </button>
+    {/each}
+    <div class="sep"></div>
+    <button tabindex="-1" onclick={onOpenCustom}><Icon name="games" size={16} />{t("menu.customGames")}</button>
+  </nav>
 
-  {#if differ}
-    <div class="notice">
-      <Icon name="warn" />
-      <div>
-        <strong>Les sauvegardes et la restauration utilisent deux dossiers différents.</strong>
-        Les nouvelles sauvegardes vont dans <code>{shortPath(cfg.backupPath)}</code>, mais Ludusavi restaure depuis <code>{shortPath(cfg.restorePath)}</code>. L'historique de chaque jeu affiche les deux.
+  <div class="pane">
+    {#if section === "general"}
+      <header><h2>{t("settings.general")}</h2></header>
+      <div class="card">
+        <div class="field">
+          <span class="label">{t("general.language")}</span>
+          <select class="input" bind:value={config.language} aria-label={t("general.language")}>
+            {#each languages as l}<option value={l.id}>{l.label}</option>{/each}
+          </select>
+          <span class="help">{t("general.languageHelp")}</span>
+        </div>
       </div>
-    </div>
-  {/if}
+      <div class="card">
+        <Toggle checked={ui.closeToTray} title={t("general.tray")} help={t("general.trayHelp")} onchange={(on) => { ui.closeToTray = on; saveUi(); }} />
+        <Toggle bind:checked={config.release.check} title={t("general.updates")} help={t("general.updatesHelp")} />
+      </div>
 
-  <div class="grid">
-    <section>
-      <h2><Icon name="server" size={16} />Stockage</h2>
-      <dl>
-        <dt>Sauvegarder vers</dt><dd><button class="inline" onclick={() => api.openPath(cfg.backupPath)}>{cfg?.backupPath}</button></dd>
-        <dt>Restaurer depuis</dt><dd><button class="inline" onclick={() => api.openPath(cfg.restorePath)}>{cfg?.restorePath}</button></dd>
-        <dt>Format</dt><dd>{formats[c.backup?.format?.chosen] ?? c.backup?.format?.chosen}</dd>
-        <dt>Seulement si ajout/maj</dt><dd>{c.backup?.onlyConstructive ? "Oui" : "Non"}</dd>
-      </dl>
-    </section>
-
-    <section>
-      <h2><Icon name="clock" size={16} />Planification et rétention</h2>
-      <dl>
-        <dt>Automatique</dt><dd>{timer.ActiveState === "active" ? "Toutes les heures (ludusavi-backup.timer)" : "Inactive"}</dd>
-        {#if last}<dt>Dernière</dt><dd>{relative(last)}</dd>{/if}
-        {#if next && timer.ActiveState === "active"}<dt>Prochaine</dt><dd>{relative(next)}</dd>{/if}
-        <dt>Conserver</dt><dd>{c.backup?.retention?.full ?? 0} complète{(c.backup?.retention?.full ?? 0) > 1 ? "s" : ""} · {c.backup?.retention?.differential ?? 0} différentielle{(c.backup?.retention?.differential ?? 0) > 1 ? "s" : ""}</dd>
-      </dl>
-    </section>
-
-    <section class="wide">
-      <h2><Icon name="folder" size={16} />Sources analysées</h2>
-      <ul class="roots">
-        {#each c.roots ?? [] as r}
-          <li><span class="tag">{stores[r.store] ?? r.store}</span><span class="p">{shortPath(r.path)}</span></li>
+    {:else if section === "appearance"}
+      <header><h2>{t("settings.appearance")}</h2><p>{t("appearance.intro")}</p></header>
+      <div class="themes">
+        {#each THEMES as th}
+          <button class="theme" class:active={ui.theme === th.id} onclick={() => pickTheme(th.id)} aria-pressed={ui.theme === th.id}
+            style="--tb:{th.colors.bg};--tr:{th.colors.raised};--tt:{th.colors.text};--ta:{th.colors.accent};--tc:{th.colors.changed};--tn:{th.colors.new};--tl:{th.colors['line-strong']}">
+            <span class="preview">
+              <span class="pv-side"><i></i><i></i><i></i></span>
+              <span class="pv-main"><b></b><em></em><span class="pv-dots"><i></i><i></i><i></i></span></span>
+            </span>
+            <span class="theme-name">{th.name}{#if ui.theme === th.id}<Icon name="check" size={14} stroke={2.6} />{/if}</span>
+          </button>
         {/each}
-      </ul>
-    </section>
+      </div>
+      <div class="card">
+        <div class="field">
+          <span class="label"><Icon name="image" size={15} /> {t("art.title")}</span>
+          <span class="help">{t("art.help")}</span>
+          <div class="row-inline">
+            <input class="input" type="password" bind:value={ui.steamGridDbKey} placeholder={t("art.keyPlaceholder")} aria-label={t("art.keyLabel")} autocomplete="off" spellcheck="false" />
+            <button class="btn btn-ghost btn-small" onclick={async () => { await saveUi(); await clearArt(); }}>{t("action.apply")}</button>
+          </div>
+          <span class="help">{@html t("art.keyHelp")}</span>
+        </div>
+        <button class="btn btn-ghost btn-small" style="align-self:flex-start" onclick={clearArt}><Icon name="refresh" size={14} />{t("art.clear")}</button>
+      </div>
 
-    <section>
-      <h2><Icon name="games" size={16} />Bibliothèque</h2>
-      <dl>
-        <dt>Jeux suivis</dt><dd>{games.length}</dd>
-        <dt>Modifiés</dt><dd>{(counts.changed ?? 0) + (counts.new ?? 0)}</dd>
-        <dt>Absents de ce PC</dt><dd>{counts.absent ?? 0}</dd>
-        <dt>Ignorés</dt><dd>{c.backup?.ignoredGames?.length ?? 0}</dd>
-        <dt>Personnalisés</dt><dd>{(c.customGames ?? []).map((g) => g.name).join(", ") || "Aucun"}</dd>
-      </dl>
-    </section>
+    {:else if section === "storage"}
+      <header><h2>{t("settings.storage")}</h2></header>
+      <div class="card">
+        <div class="field">
+          <span class="label">{t("storage.backupDir")}</span>
+          <PathField bind:value={config.backup.path} label={t("storage.backupDir")} />
+          <span class="help">{t("storage.backupDirHelp")}</span>
+        </div>
+        <Toggle checked={sameDirs} title={t("storage.sameDir")} help={t("storage.sameDirHelp")} onchange={setSameDirs} />
+        {#if !sameDirs}
+          <div class="field">
+            <span class="label">{t("storage.restoreDir")}</span>
+            <PathField bind:value={config.restore.path} label={t("storage.restoreDir")} />
+            <span class="help warn">{t("storage.differentWarn")}</span>
+          </div>
+        {/if}
+      </div>
+      <div class="card">
+        <div class="field">
+          <span class="label">{t("storage.format")}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("storage.format")}>
+            <button role="radio" aria-checked={config.backup.format.chosen === "simple"} onclick={() => (config.backup.format.chosen = "simple")}>{t("storage.simple")}</button>
+            <button role="radio" aria-checked={config.backup.format.chosen === "zip"} onclick={() => (config.backup.format.chosen = "zip")}>{t("storage.zip")}</button>
+          </div>
+          <span class="help">{config.backup.format.chosen === "zip" ? t("storage.zipHelp") : t("storage.simpleHelp")}</span>
+        </div>
+        {#if config.backup.format.chosen === "zip"}
+          <div class="grid2">
+            <div class="field">
+              <span class="label">{t("storage.compression")}</span>
+              <select class="input" bind:value={config.backup.format.zip.compression}>
+                <option value="none">{t("storage.compNone")}</option>
+                <option value="deflate">Deflate</option>
+                <option value="bzip2">Bzip2</option>
+                <option value="zstd">Zstd</option>
+              </select>
+            </div>
+            {#if config.backup.format.zip.compression !== "none"}
+              {@const comp = config.backup.format.zip.compression}
+              <div class="field">
+                <span class="label">{t("storage.level")} · {config.backup.format.compression[comp].level}</span>
+                <input type="range" min={comp === "zstd" ? -7 : 1} max={comp === "zstd" ? 22 : 9} bind:value={config.backup.format.compression[comp].level} aria-label={t("storage.level")} />
+              </div>
+            {/if}
+          </div>
+        {/if}
+        <Toggle bind:checked={config.backup.onlyConstructive} title={t("storage.onlyConstructive")} help={t("storage.onlyConstructiveHelp")} />
+      </div>
 
-    <section>
-      <h2><Icon name="search" size={16} />Filtres</h2>
-      <dl>
-        <dt>Captures d'écran</dt><dd>{c.backup?.filter?.excludeStoreScreenshots ? "Exclues" : "Incluses"}</dd>
-        <dt>Jeux avec cloud</dt><dd>{c.backup?.filter?.cloud?.exclude ? `Exclus (${cloudExcl.join(", ") || "aucune plateforme"})` : "Sauvegardés quand même"}</dd>
-        <dt>Chemins ignorés</dt><dd>{c.backup?.filter?.ignoredPaths?.length ?? 0}</dd>
-      </dl>
-    </section>
+    {:else if section === "retention"}
+      <header><h2>{t("settings.retention")}</h2><p>{t("retention.intro")}</p></header>
+      <div class="presets" role="radiogroup" aria-label={t("settings.retention")}>
+        {#each PRESETS as p}
+          <button class="preset" role="radio" aria-checked={retentionPreset === p.id} onclick={() => setPreset(p)}>
+            <span class="bars" aria-hidden="true">
+              {#each Array(p.full) as _}<i class="full"></i>{/each}{#each Array(Math.min(p.differential, 8)) as _}<i class="diff"></i>{/each}
+            </span>
+            <b>{t(`retention.${p.id}`)}</b>
+            <span>{t(`retention.${p.id}Help`)}</span>
+          </button>
+        {/each}
+        <button class="preset" role="radio" aria-checked={retentionPreset === "custom"} onclick={() => document.getElementById("retention-full")?.focus()}>
+          <span class="bars" aria-hidden="true"><i class="full"></i><i class="diff"></i><i class="q">?</i></span>
+          <b>{t("retention.custom")}</b>
+          <span>{t("retention.customHelp")}</span>
+        </button>
+      </div>
+      <div class="card">
+        <div class="grid2">
+          <div class="field">
+            <span class="label">{t("retention.full")}</span>
+            <div class="stepper">
+              <button class="icon-btn" aria-label="−" disabled={config.backup.retention.full <= 1} onclick={() => config.backup.retention.full--}><Icon name="minus" size={14} /></button>
+              <input id="retention-full" class="input" type="number" min="1" max="255" bind:value={config.backup.retention.full} onchange={() => clampRetention(config.backup.retention)} aria-label={t("retention.full")} />
+              <button class="icon-btn" aria-label="+" disabled={config.backup.retention.full >= 255} onclick={() => config.backup.retention.full++}><Icon name="plus" size={14} /></button>
+            </div>
+            <span class="help">{t("retention.fullHelp")}</span>
+          </div>
+          <div class="field">
+            <span class="label">{t("retention.differential")}</span>
+            <div class="stepper">
+              <button class="icon-btn" aria-label="−" disabled={config.backup.retention.differential <= 0} onclick={() => config.backup.retention.differential--}><Icon name="minus" size={14} /></button>
+              <input class="input" type="number" min="0" max="255" bind:value={config.backup.retention.differential} onchange={() => clampRetention(config.backup.retention)} aria-label={t("retention.differential")} />
+              <button class="icon-btn" aria-label="+" disabled={config.backup.retention.differential >= 255} onclick={() => config.backup.retention.differential++}><Icon name="plus" size={14} /></button>
+            </div>
+            <span class="help">{t("retention.differentialHelp")}</span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>{t("retention.perGame")}</h3>
+        <span class="help">{t("retention.perGameHelp")}</span>
+        {#each overrides as entry (entry.name)}
+          <div class="override">
+            <span class="name">{entry.name}</span>
+            <label class="mini">{t("retention.fullShort")}<input class="input" type="number" min="1" max="255" bind:value={entry.retention.full} onchange={() => clampRetention(entry.retention)} /></label>
+            <label class="mini">{t("retention.diffShort")}<input class="input" type="number" min="0" max="255" bind:value={entry.retention.differential} onchange={() => clampRetention(entry.retention)} /></label>
+            <button class="icon-btn danger" onclick={() => removeOverride(entry)} title={t("action.remove")} aria-label={t("action.remove")}><Icon name="trash" size={16} /></button>
+          </div>
+        {/each}
+        <div class="row-inline">
+          <select class="input" bind:value={perGamePick} aria-label={t("retention.pickGame")}>
+            <option value="">{t("retention.pickGame")}</option>
+            {#each games.filter((g) => !overrides.some((o) => o.name === g.name)) as g}<option value={g.name}>{g.display}</option>{/each}
+          </select>
+          <button class="btn btn-ghost btn-small" disabled={!perGamePick} onclick={addOverride}><Icon name="plus" size={14} />{t("action.add")}</button>
+        </div>
+      </div>
 
-    <section>
-      <h2><Icon name="refresh" size={16} />Cloud</h2>
-      <dl>
-        <dt>Distant</dt><dd>{c.cloud?.remote ? Object.keys(c.cloud.remote)[0] : "Aucun"}</dd>
-        <dt>rclone</dt><dd>{shortPath(c.apps?.rclone?.path) || "Non configuré"}</dd>
-        <dt>Dossier</dt><dd>{c.cloud?.path}</dd>
-      </dl>
-    </section>
+    {:else if section === "sources"}
+      <header>
+        <h2>{t("settings.sources")}</h2><p>{t("sources.intro")}</p>
+      </header>
+      <div class="card">
+        {#each config.roots as root, i (i)}
+          <div class="root">
+            <div class="order">
+              <button class="icon-btn" disabled={i === 0} onclick={() => moveRoot(i, -1)} aria-label={t("action.moveUp")}><Icon name="up" size={14} /></button>
+              <button class="icon-btn" disabled={i === config.roots.length - 1} onclick={() => moveRoot(i, 1)} aria-label={t("action.moveDown")}><Icon name="down" size={14} /></button>
+            </div>
+            <div class="root-main">
+              <select class="input store" value={root.store} onchange={(e) => setStore(root, e.currentTarget.value)} aria-label={t("sources.store")}>
+                {#each STORES as s}<option value={s}>{t(`store.${s}`)}</option>{/each}
+              </select>
+              <div class="root-path">
+                <PathField bind:value={root.path} label={t("sources.path")} onremove={() => config.roots.splice(i, 1)} />
+              </div>
+              {#if root.store === "lutris"}
+                <div class="root-path wide">
+                  <PathField bind:value={root.database} file label="pga.db" placeholder={t("sources.lutrisDb")} />
+                </div>
+              {/if}
+            </div>
+          </div>
+        {/each}
+        <div class="row-inline">
+          <button class="btn btn-ghost btn-small" onclick={() => config.roots.push({ store: "otherWine", path: "" })}><Icon name="plus" size={14} />{t("sources.add")}</button>
+          <button class="btn btn-ghost btn-small" onclick={detectRoots}><Icon name="sparkle" size={14} />{t("sources.detect")}</button>
+        </div>
+        <span class="help">{t("sources.globHelp")}</span>
+      </div>
+      <div class="card">
+        <h3>{t("sources.redirects")}</h3>
+        <span class="help">{t("sources.redirectsHelp")}</span>
+        {#each config.redirects as r, i (i)}
+          <div class="redirect">
+            <select class="input" bind:value={r.kind} aria-label={t("sources.redirectKind")}>
+              <option value="backup">{t("sources.rBackup")}</option>
+              <option value="restore">{t("sources.rRestore")}</option>
+              <option value="bidirectional">{t("sources.rBoth")}</option>
+            </select>
+            <input class="input" bind:value={r.source} placeholder={t("sources.rSource")} aria-label={t("sources.rSource")} />
+            <Icon name="down" size={14} />
+            <input class="input" bind:value={r.target} placeholder={t("sources.rTarget")} aria-label={t("sources.rTarget")} />
+            <button class="icon-btn danger" onclick={() => config.redirects.splice(i, 1)} aria-label={t("action.remove")}><Icon name="trash" size={16} /></button>
+          </div>
+        {/each}
+        <button class="btn btn-ghost btn-small" style="align-self:flex-start" onclick={() => config.redirects.push({ kind: "restore", source: "", target: "" })}><Icon name="plus" size={14} />{t("sources.addRedirect")}</button>
+      </div>
 
-    <section>
-      <h2><Icon name="gear" size={16} />Application</h2>
-      <dl>
-        <dt>Langue</dt><dd>{({ "fr-FR": "Français", "en-US": "English" })[c.language] ?? c.language}</dd>
-        <dt>Thème Ludusavi</dt><dd>{({ dark: "Sombre", light: "Clair", system: "Système" })[c.theme] ?? c.theme}</dd>
-        <dt>Mises à jour</dt><dd>{c.release?.check ? "Vérifiées" : "Ignorées"}</dd>
-        <dt>Manifeste</dt><dd>{c.manifest?.enable ? "Activé" : "Désactivé"}</dd>
-      </dl>
-    </section>
+    {:else if section === "filters"}
+      <header><h2>{t("settings.filters")}</h2></header>
+      <div class="card">
+        <Toggle bind:checked={config.backup.filter.excludeStoreScreenshots} title={t("filters.screenshots")} help={t("filters.screenshotsHelp")} />
+        <Toggle bind:checked={config.backup.filter.cloud.exclude} title={t("filters.cloudGames")} help={t("filters.cloudGamesHelp")} />
+        {#if config.backup.filter.cloud.exclude}
+          <div class="chips-row">
+            {#each ["epic", "gog", "origin", "steam", "uplay"] as k}
+              <button class="chip-toggle" aria-pressed={config.backup.filter.cloud[k]} onclick={() => (config.backup.filter.cloud[k] = !config.backup.filter.cloud[k])}>{t(`store.${k}`)}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>{t("filters.ignoredPaths")}</h3>
+        <span class="help">{t("filters.ignoredPathsHelp")}</span>
+        <ListEditor bind:items={config.backup.filter.ignoredPaths} placeholder={t("filters.pathPlaceholder")} />
+      </div>
+      <div class="card">
+        <h3>{t("filters.ignoredGames")}</h3>
+        <span class="help">{t("filters.ignoredGamesHelp")}</span>
+        <div class="chips-row">
+          {#each games as g (g.name)}
+            {@const off = config.backup.ignoredGames.includes(g.name)}
+            <button class="chip-toggle" class:off aria-pressed={!off}
+              onclick={() => (config.backup.ignoredGames = off ? config.backup.ignoredGames.filter((n) => n !== g.name) : [...config.backup.ignoredGames, g.name])}>{g.display}</button>
+          {/each}
+        </div>
+      </div>
+
+    {:else if section === "cloud"}
+      <header><h2>{t("settings.cloud")}</h2><p>{t("cloud.intro")}</p></header>
+      <div class="card">
+        <div class="field">
+          <span class="label">rclone</span>
+          <PathField bind:value={config.apps.rclone.path} file label="rclone" />
+          <input class="input" bind:value={config.apps.rclone.arguments} placeholder={t("cloud.args")} aria-label={t("cloud.args")} spellcheck="false" />
+          {#if cloud && !cloud.rcloneAvailable}<span class="help warn">{t("cloud.noRclone")}</span>{/if}
+          {#if rcloneUnsaved}<span class="help warn">{t("cloud.saveFirst")}</span>{/if}
+        </div>
+      </div>
+      <div class="card">
+        <h3>{t("cloud.remote")}</h3>
+        {#if cloud?.remote}
+          <div class="remote-on">
+            <span class="dot-ok"></span>
+            <span class="grow"><b>{t(`cloud.kind.${remoteKind}`)}</b>{#if cloud.description}<span class="help"> · {cloud.description}</span>{/if}</span>
+            <button class="btn btn-ghost btn-small" disabled={!!cloudBusy} onclick={disconnectRemote}>{t("cloud.disconnect")}</button>
+          </div>
+          {#if cloud.problem}<span class="help warn">{cloud.problem}</span>{/if}
+        {:else}
+          <div class="field">
+            <select class="input" bind:value={remoteForm.kind} aria-label={t("cloud.remote")}>
+              {#each ["None", "Box", "Dropbox", "GoogleDrive", "OneDrive", "Ftp", "Smb", "WebDav", "Custom"] as k}<option value={k}>{t(`cloud.kind.${k}`)}</option>{/each}
+            </select>
+            {#if ["Box", "Dropbox", "GoogleDrive", "OneDrive"].includes(remoteForm.kind)}
+              <span class="help">{t("cloud.oauthHelp")}</span>
+            {:else if remoteForm.kind === "Ftp" || remoteForm.kind === "Smb"}
+              <div class="grid2">
+                <input class="input" bind:value={remoteForm.host} placeholder={t("cloud.host")} aria-label={t("cloud.host")} />
+                <input class="input" type="number" bind:value={remoteForm.port} placeholder={t("cloud.port")} aria-label={t("cloud.port")} />
+                <input class="input" bind:value={remoteForm.username} placeholder={t("cloud.username")} aria-label={t("cloud.username")} />
+                <input class="input" type="password" bind:value={remoteForm.password} placeholder={t("cloud.password")} aria-label={t("cloud.password")} autocomplete="off" />
+              </div>
+            {:else if remoteForm.kind === "WebDav"}
+              <input class="input" bind:value={remoteForm.url} placeholder="https://…" aria-label="URL" />
+              <div class="grid2">
+                <input class="input" bind:value={remoteForm.username} placeholder={t("cloud.username")} aria-label={t("cloud.username")} />
+                <input class="input" type="password" bind:value={remoteForm.password} placeholder={t("cloud.password")} aria-label={t("cloud.password")} autocomplete="off" />
+              </div>
+              <select class="input" bind:value={remoteForm.provider} aria-label={t("cloud.provider")}>
+                {#each ["Other", "Nextcloud", "Owncloud", "Sharepoint", "SharepointNtlm"] as p}<option value={p}>{p === "Other" ? t("cloud.kind.Custom") : p}</option>{/each}
+              </select>
+            {:else if remoteForm.kind === "Custom"}
+              <input class="input" bind:value={remoteForm.name} placeholder={t("cloud.remoteName")} aria-label={t("cloud.remoteName")} />
+              <span class="help">{t("cloud.customHelp")}</span>
+            {/if}
+            {#if remoteForm.kind !== "None"}
+              <button class="btn btn-primary btn-small" style="align-self:flex-start" disabled={!!cloudBusy || rcloneUnsaved || !cloud?.rcloneAvailable} onclick={connectRemote}>
+                {#if cloudBusy === "connect"}<span class="spin" style="display:inline-flex"><Icon name="loader" size={14} /></span>{/if}{t("cloud.connect")}
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+      <div class="card">
+        <div class="field">
+          <span class="label">{t("cloud.folder")}</span>
+          <input class="input" bind:value={config.cloud.path} aria-label={t("cloud.folder")} spellcheck="false" />
+        </div>
+        <Toggle bind:checked={config.cloud.synchronize} title={t("cloud.sync")} help={t("cloud.syncHelp")} />
+        {#if cloud?.ready}
+          <div class="row-inline">
+            <button class="btn btn-ghost btn-small" disabled={!!cloudBusy} onclick={() => previewSync("upload")}><Icon name="upload" size={14} />{t("cloud.upload")}</button>
+            <button class="btn btn-ghost btn-small" disabled={!!cloudBusy} onclick={() => previewSync("download")}><Icon name="download" size={14} />{t("cloud.download")}</button>
+            {#if cloudBusy === "upload" || cloudBusy === "download"}<span class="spin" style="display:inline-flex"><Icon name="loader" size={14} /></span>{/if}
+          </div>
+          {#if syncPreview}
+            <div class="sync-preview">
+              <b>{syncPreview.changes.length ? t("cloud.previewCount", { n: syncPreview.changes.length }) : t("cloud.inSync")}</b>
+              {#if syncPreview.changes.length}
+                <ul>{#each syncPreview.changes.slice(0, 40) as c}<li><span class="sym">{c.change === "New" ? "+" : c.change === "Removed" ? "−" : "~"}</span>{c.path}</li>{/each}</ul>
+                <div class="row-inline">
+                  <button class="btn btn-ghost btn-small" onclick={() => (syncPreview = null)}>{t("action.cancel")}</button>
+                  <button class="btn btn-primary btn-small" disabled={!!cloudBusy} onclick={runSync}>{syncPreview.direction === "upload" ? t("cloud.confirmUpload") : t("cloud.confirmDownload")}</button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        {/if}
+      </div>
+
+    {:else if section === "manifest"}
+      <header><h2>{t("settings.manifest")}</h2><p>{t("manifest.intro")}</p></header>
+      <div class="card">
+        <Toggle bind:checked={config.manifest.enable} title={t("manifest.primary")} help={config.manifest.url ?? "github.com/mtkennerly/ludusavi-manifest"} />
+      </div>
+      <div class="card">
+        <h3>{t("manifest.secondary")}</h3>
+        <span class="help">{t("manifest.secondaryHelp")}</span>
+        {#each config.manifest.secondary ?? [] as m, i (i)}
+          <div class="secondary">
+            <input type="checkbox" bind:checked={m.enable} aria-label={t("label.enabled")} />
+            <select class="input kind" value={manifestKind(m)} onchange={(e) => setManifestKind(config.manifest.secondary, i, e.currentTarget.value)} aria-label={t("manifest.kind")}>
+              <option value="remote">URL</option>
+              <option value="local">{t("manifest.file")}</option>
+            </select>
+            <div class="grow">
+              {#if manifestKind(m) === "remote"}
+                <input class="input" style="width:100%" bind:value={m.url} placeholder="https://…/manifest.yaml" aria-label="URL" />
+              {:else}
+                <PathField bind:value={m.path} file label={t("manifest.file")} />
+              {/if}
+            </div>
+            <button class="icon-btn danger" onclick={() => config.manifest.secondary.splice(i, 1)} aria-label={t("action.remove")}><Icon name="trash" size={16} /></button>
+          </div>
+        {/each}
+        <button class="btn btn-ghost btn-small" style="align-self:flex-start" onclick={() => (config.manifest.secondary = [...(config.manifest.secondary ?? []), { url: "", enable: true, integration: "extend" }])}><Icon name="plus" size={14} />{t("manifest.add")}</button>
+      </div>
+
+    {:else if section === "advanced"}
+      <header><h2>{t("settings.advanced")}</h2></header>
+      <div class="card">
+        <Toggle checked={config.runtime.threads != null} title={t("advanced.threads")} help={t("advanced.threadsHelp")} onchange={(on) => (config.runtime.threads = on ? 4 : null)} />
+        {#if config.runtime.threads != null}
+          <input class="input" style="width:120px" type="number" min="1" max="256" bind:value={config.runtime.threads} aria-label={t("advanced.threads")} />
+        {/if}
+        <div class="field">
+          <span class="label">{t("advanced.network")}</span>
+          <select class="input" bind:value={config.runtime.networkSecurity}>
+            <option value="safe">{t("advanced.netSafe")}</option>
+            <option value="unsafe">{t("advanced.netUnsafe")}</option>
+          </select>
+        </div>
+      </div>
+      <div class="card">
+        <h3>{t("advanced.files")}</h3>
+        <dl>
+          <dt>config.yaml</dt><dd><button class="link" onclick={() => api.openPath(cfg.configPath)}>{shortPath(cfg.configPath)}</button></dd>
+        </dl>
+      </div>
+    {/if}
   </div>
 </div>
 
 <style>
-  .wrap { padding: 32px 40px 48px; max-width: 1100px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 24px; }
-  h1 { margin: 0; width: 100%; font-family: var(--display); font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
-  header p { margin: 0; color: var(--muted); flex: 1; min-width: 300px; }
-  .inline { color: var(--accent); text-align: left; word-break: break-all; user-select: text; }
-  .inline:hover { text-decoration: underline; }
-  .notice { display: flex; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #261f12; color: #f0d6a6; margin-bottom: 24px; line-height: 1.5; }
-  .notice :global(svg) { flex: none; margin-top: 3px; color: var(--changed); }
-  .notice strong { display: block; color: var(--changed); }
-  code { font-size: 12.5px; background: rgba(0,0,0,.25); padding: 1px 6px; border-radius: 5px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
-  section { padding: 20px; border-radius: 16px; background: var(--bg-raised); }
-  section.wide { grid-column: 1 / -1; }
-  h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
-  h2 :global(svg) { color: var(--accent); }
-  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 10px 18px; font-size: 13px; }
+  .settings { display: flex; min-height: 100%; }
+  .subnav { width: 210px; flex: none; padding: 28px 14px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: flex-start; }
+  .subnav h1 { margin: 0 10px 18px; font-family: var(--display); font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+  .subnav button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; text-align: left; color: var(--text-2); font-size: 13.5px; }
+  .subnav button:hover { background: var(--hover); color: var(--text); }
+  .subnav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .subnav .sep { height: 1px; background: var(--line); margin: 8px 10px; }
+  .pane { flex: 1; min-width: 0; padding: 32px clamp(20px, 3vw, 40px) 100px; max-width: 860px; display: flex; flex-direction: column; gap: 16px; }
+  header h2 { margin: 0; font-family: var(--display); font-size: 24px; font-weight: 600; }
+  header p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+  .card { padding: 18px 20px; border-radius: 16px; background: var(--raised); display: flex; flex-direction: column; gap: 12px; }
+  .card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .help.warn { color: var(--changed); }
+  .label { display: inline-flex; align-items: center; gap: 6px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .link { color: var(--accent); font-size: 12.5px; font-weight: 600; text-align: left; }
+  .link:hover { text-decoration: underline; }
+
+  .segmented { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line-strong); align-self: flex-start; }
+  .segmented button { height: 32px; padding: 0 14px; border-radius: 7px; font-size: 13px; color: var(--muted); }
+  .segmented button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .theme { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 14px; border: 2px solid transparent; background: var(--raised); text-align: left; }
+  .theme:hover { border-color: var(--line-strong); }
+  .theme.active { border-color: var(--accent); }
+  .preview { display: flex; height: 84px; border-radius: 9px; overflow: hidden; background: var(--tb); border: 1px solid var(--tl); }
+  .pv-side { width: 34%; background: var(--tr); display: flex; flex-direction: column; gap: 5px; padding: 8px 6px; }
+  .pv-side i { height: 7px; border-radius: 3px; background: var(--tl); }
+  .pv-side i:first-child { background: var(--ta); opacity: .55; }
+  .pv-main { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .pv-main b { height: 10px; width: 70%; border-radius: 3px; background: var(--tt); }
+  .pv-main em { height: 14px; width: 45%; border-radius: 4px; background: var(--ta); }
+  .pv-dots { display: flex; gap: 4px; margin-top: auto; }
+  .pv-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); }
+  .pv-dots i:nth-child(2) { background: var(--tn); }
+  .pv-dots i:nth-child(3) { background: var(--ta); }
+  .theme-name { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 2px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .theme-name :global(svg) { color: var(--accent); }
+
+  .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .preset { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 14px; background: var(--raised); border: 2px solid transparent; text-align: left; }
+  .preset:hover { border-color: var(--line-strong); }
+  .preset[aria-checked="true"] { border-color: var(--accent); }
+  .preset b { font-size: 14px; }
+  .preset > span:last-child { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .bars { display: flex; gap: 3px; height: 18px; align-items: flex-end; margin-bottom: 4px; }
+  .bars i { width: 7px; border-radius: 2px; }
+  .bars .full { height: 18px; background: var(--accent); }
+  .bars .diff { height: 10px; background: var(--new); }
+  .bars .q { height: 18px; width: auto; font-style: normal; font-size: 12px; color: var(--muted); }
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stepper .input { width: 80px; text-align: center; }
+  .override { display: flex; align-items: center; gap: 10px; }
+  .override .name { flex: 1; font-weight: 600; }
+  .mini { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .mini .input { width: 64px; height: 32px; text-align: center; }
+
+  .root { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .root:last-of-type { border-bottom: 0; }
+  .order { display: flex; flex-direction: column; }
+  .order .icon-btn { height: 19px; }
+  .root-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .store { width: 160px; flex: none; }
+  .root-path { flex: 1 1 260px; min-width: 0; }
+  .root-path.wide { flex-basis: 100%; }
+  .redirect { display: grid; grid-template-columns: minmax(120px, 150px) 1fr 16px 1fr 34px; gap: 8px; align-items: center; color: var(--muted); }
+  .redirect :global(svg) { transform: rotate(-90deg); }
+
+  .chips-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip-toggle { height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line-strong); font-size: 13px; color: var(--muted); }
+  .chip-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .chip-toggle.off { text-decoration: line-through; }
+
+  .remote-on { display: flex; align-items: center; gap: 12px; }
+  .dot-ok { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: none; }
+  .sync-preview { padding: 12px 14px; border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .sync-preview ul { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow: auto; display: flex; flex-direction: column; gap: 4px; color: var(--text-2); }
+  .sync-preview .sym { display: inline-block; width: 16px; color: var(--changed); font-weight: 700; }
+  .secondary { display: flex; gap: 8px; align-items: center; }
+  .secondary .kind { width: 110px; flex: none; }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: 13px; }
   dt { color: var(--muted); }
-  dd { margin: 0; color: var(--text-2); word-break: break-word; }
-  .roots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-  .roots li { display: flex; gap: 12px; align-items: center; }
-  .tag { flex: none; width: 110px; font-size: 12px; font-weight: 600; color: var(--accent); }
-  .p { color: var(--text-2); word-break: break-all; user-select: text; }
+  dd { margin: 0; }
+  input[type="range"] { accent-color: var(--accent); }
+  input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; }
 </style>

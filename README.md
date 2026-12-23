@@ -9,19 +9,41 @@ Le scan, la sauvegarde et la restauration passent par la crate `ludusavi` de ce 
 ## Ce qu'elle fait
 
 - Liste des jeux groupée par état : à sauvegarder (modifiés ou nouveaux), à jour,
-  sauvegardés mais absents de ce PC, désactivés. Jaquettes et bannières tirées du cache
-  local de Steam, ou du CDN de Steam s'il n'y en a pas.
+  sauvegardés mais absents de ce PC, désactivés.
 - Fiche du jeu : bannière, état, historique en frise (prochaine sauvegarde automatique
   comprise), fichiers modifiés depuis la dernière sauvegarde, emplacements des données.
-- Restauration en un clic depuis n'importe quel point de l'historique, avec un aperçu
-  des fichiers qui seront remplacés avant de confirmer.
+- Restauration depuis n'importe quel point de l'historique, avec un aperçu des fichiers
+  remplacés avant de confirmer.
 - « Sauvegarder maintenant » pour un jeu, ou tous les jeux modifiés d'un coup.
-- Réglages regroupés par thème (stockage, planification et rétention, sources,
-  bibliothèque, filtres, cloud, application), en lecture seule pour l'instant.
-- Raccourcis : `Ctrl F` pour chercher, `↑` et `↓` pour changer de jeu, `F5` pour relancer l'analyse.
+- Menu roue crantée : réglages, jeux personnalisés, cloud, relancer l'analyse, ouvrir config.yaml.
+- Réglages modifiables, enregistrés dans `config.yaml` (une copie de l'ancien fichier est
+  gardée dans `config.yaml.ui-bak`) : langue, dossiers de sauvegarde et de restauration,
+  format et compression, rétention (préréglages ou nombres libres, et règle par jeu),
+  sources (ajout, ordre, détection), redirections, filtres, cloud rclone (connexion,
+  envoi et récupération avec aperçu), manifestes secondaires, threads.
+- Jeux personnalisés : nouveau jeu ou complément d'un jeu connu (chemins, préfixes Wine,
+  registre, alias, rétention propre). Le bouton réglages de la fiche d'un jeu y mène directement.
+- Interface en français et en anglais ; les autres langues reprennent les traductions
+  de Ludusavi quand un libellé existe, sinon l'anglais.
+- Palettes : Chronologie, Catppuccin Mocha et Latte, Tokyo Night, Nord, Dracula, Gruvbox, Rosé Pine.
+- Icône dans la zone de notification : ouvrir, sauvegarder maintenant (tous les jeux
+  modifiés), quitter. Option pour que fermer la fenêtre la cache au lieu de quitter.
+- Raccourcis : `Ctrl F` chercher, `↑` `↓` changer de jeu, `Ctrl ,` réglages,
+  `Ctrl S` enregistrer, `F5` relancer l'analyse.
 
-Elle lit `~/.config/ludusavi/config.yaml` (ou le dossier donné par `LUDUSAVI_CONFIG_DIR`).
-L'historique affiche le dossier de sauvegarde et le dossier de restauration s'ils diffèrent.
+## Jaquettes
+
+Ordre de recherche : cache disque de l'interface (`~/.cache/ludusavi-ui/art`), cache local
+de Steam, SteamGridDB si une clé d'API est renseignée (Apparence › Jaquettes ; gratuite sur
+steamgriddb.com, elle couvre aussi les jeux hors Steam), puis le CDN de Steam.
+
+## Fichiers
+
+- `~/.config/ludusavi/config.yaml` (ou le dossier donné par `LUDUSAVI_CONFIG_DIR`) : la
+  config de Ludusavi, partagée avec le binaire officiel et le timer.
+- `~/.config/ludusavi-ui/settings.json` : réglages propres à l'interface (palette, clé
+  SteamGridDB, zone de notification). La zone de notification n'est pas dans config.yaml
+  parce que Ludusavi 0.31 réécrit ce fichier et efface les champs qu'il ne connaît pas.
 
 ## Compiler
 

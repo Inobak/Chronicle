@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, formatBytes, fullDate, relative, shortPath } from "./api.js";
   import Icon from "./Icon.svelte";
+  import { t } from "./i18n.svelte.js";
 
   let { game, entry, onClose, onDone } = $props();
 
@@ -31,7 +32,7 @@
     running = true;
     try {
       const out = await api.restore(game.name, entry.dir, entry.name === "." ? null : entry.name, false);
-      if (out?.errors?.someGamesFailed) throw new Error("Certains fichiers n'ont pas pu être restaurés.");
+      if (out?.errors?.someGamesFailed) throw new Error(t("restore.someFailed"));
       onDone();
     } catch (e) {
       error = String(e);
@@ -44,22 +45,22 @@
 <dialog bind:this={dialog} onclose={onClose} aria-labelledby="r-title">
   <header>
     <div>
-      <h2 id="r-title">Restaurer {game.display}</h2>
-      <p>Sauvegarde du {fullDate(entry.date)} · {relative(entry.date)}</p>
+      <h2 id="r-title">{t("restore.title", { name: game.display })}</h2>
+      <p>{t("restore.from", { date: fullDate(entry.date) })} · {relative(entry.date)}</p>
     </div>
-    <button class="x" aria-label="Fermer" onclick={() => dialog.close()}><Icon name="close" /></button>
+    <button class="x" aria-label={t("action.close")} onclick={() => dialog.close()}><Icon name="close" /></button>
   </header>
 
   <div class="body">
     {#if error}
       <p class="err"><Icon name="warn" /> {error}</p>
     {:else if !preview}
-      <p class="muted"><span class="spin" style="display:inline-flex"><Icon name="loader" size={14} /></span> Comparaison avec les fichiers actuels…</p>
+      <p class="muted"><span class="spin" style="display:inline-flex"><Icon name="loader" size={14} /></span> {t("restore.comparing")}</p>
     {:else if !overwrite.length}
-      <p class="ok"><Icon name="check" /> Les fichiers actuels sont déjà identiques à cette sauvegarde.</p>
+      <p class="ok"><Icon name="check" /> {t("restore.identical")}</p>
     {:else}
       <p class="lead">
-        {overwrite.length} fichier{overwrite.length > 1 ? "s" : ""} {overwrite.length > 1 ? "seront remplacés" : "sera remplacé"} sur ce PC{#if same}, {same} déjà identique{same > 1 ? "s" : ""}{/if}.
+        {t("restore.willReplace", { n: overwrite.length })}{#if same} {t("restore.alreadySame", { n: same })}{/if}
       </p>
       <ul>
         {#each overwrite.slice(0, 80) as f (f.path)}
@@ -67,32 +68,32 @@
         {/each}
       </ul>
       {#if game.status.key === "changed"}
-        <p class="warn"><Icon name="warn" size={14} /> Ce jeu a des changements non sauvegardés : ils seront perdus. Sauvegardez d'abord si vous voulez les garder.</p>
+        <p class="warn"><Icon name="warn" size={14} /> {t("restore.unsavedWarn")}</p>
       {/if}
     {/if}
   </div>
 
   <footer>
     <span class="src">{shortPath(entry.dir)}</span>
-    <button class="btn btn-ghost" onclick={() => dialog.close()}>Annuler</button>
+    <button class="btn btn-ghost" onclick={() => dialog.close()}>{t("action.cancel")}</button>
     <button class="btn btn-primary" disabled={!preview || !overwrite.length || running} onclick={confirm}>
       {#if running}<span class="spin" style="display:inline-flex"><Icon name="loader" /></span>{:else}<Icon name="restore" />{/if}
-      Restaurer
+      {t("action.restore")}
     </button>
   </footer>
 </dialog>
 
 <style>
-  dialog { width: min(640px, calc(100vw - 48px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 18px; background: #12181c; color: var(--text); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-  dialog::backdrop { background: rgba(5, 8, 10, 0.6); backdrop-filter: blur(4px); }
+  dialog { width: min(640px, calc(100vw - 48px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--overlay); color: var(--text); box-shadow: 0 30px 80px var(--shadow); }
+  dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(4px); }
   header { display: flex; gap: 16px; align-items: flex-start; padding: 22px 24px 8px; }
   h2 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 600; }
   header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
   .x { margin-left: auto; color: var(--muted); padding: 6px; border-radius: 8px; display: inline-flex; }
-  .x:hover { background: var(--bg-hover); color: var(--text); }
+  .x:hover { background: var(--hover); color: var(--text); }
   .body { padding: 8px 24px 16px; display: flex; flex-direction: column; gap: 12px; }
   .lead { margin: 0; }
-  ul { list-style: none; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg-raised); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  ul { list-style: none; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--raised); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
   li { display: flex; gap: 10px; }
   .sym { width: 14px; font-weight: 700; }
   .sym.Different { color: var(--changed); }
