@@ -16,8 +16,23 @@ SHA="$(git rev-parse --short HEAD)"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
+# Compilers write source paths into the programs, and with them the name of the home folder.
+# CL is read by clang-cl, which builds the C code of the Windows version.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+export CFLAGS="-ffile-prefix-map=$HOME=/build" CXXFLAGS="-ffile-prefix-map=$HOME=/build"
+export CL="/clang:-ffile-prefix-map=$HOME=/build"
+
+check_paths() {
+  [ -f "$1" ] || { echo "$1 is missing" >&2; exit 1; }
+  if LC_ALL=C grep -qaF "$HOME" "$1" || LC_ALL=C grep -qaP "$(printf '%s' "$HOME" | sed 's/./&\\x00/g')" "$1"; then
+    echo "$1 contains $HOME: run 'cargo clean' in src-tauri and try again" >&2
+    exit 1
+  fi
+}
+
 echo "==> Windows portable exe (cross-compiled with cargo-xwin)"
 npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+check_paths src-tauri/target/x86_64-pc-windows-msvc/release/chronicle.exe
 cp src-tauri/target/x86_64-pc-windows-msvc/release/chronicle.exe "$OUT/Chronicle-windows-portable.exe"
 
 if command -v makensis >/dev/null; then
@@ -36,6 +51,7 @@ fi
 
 echo "==> Linux packages (deb, rpm, AppImage)"
 NO_STRIP=1 npx tauri build --bundles deb,rpm,appimage --config '{"bundle":{"active":true}}'
+check_paths src-tauri/target/release/chronicle
 cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm/*.rpm \
    src-tauri/target/release/bundle/appimage/*.AppImage "$OUT/"
 
@@ -43,6 +59,8 @@ cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm
 ls -lh "$OUT"
 
 if [ "$TAG" = nightly ]; then
+  git fetch -q origin
+  git merge-base --is-ancestor HEAD origin/main || { echo "Push HEAD first" >&2; exit 1; }
   gh release delete nightly --cleanup-tag --yes >/dev/null 2>&1 || true
   gh release create nightly "$OUT"/* --prerelease --target "$(git rev-parse HEAD)" \
     --title "Nightly ($SHA)" \

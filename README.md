@@ -24,7 +24,7 @@ command line and any timer that runs it.
   `ludusavi-backup.timer`, Chronicle uses that one instead. Unrecognized games are searched
   for in Wine and Proton prefixes.
 - **Windows**: builds and runs (portable `.exe` or installer from the
-  [Build workflow](../../actions/workflows/build.yml)), but is still being tested. Automatic
+  [nightly release](../../releases/tag/nightly)), but is still being tested. Automatic
   backups use a task named "Chronicle backup" in the Task Scheduler. Unrecognized
   games are searched for in `AppData\LocalLow`, `Documents\My Games` and `Saved Games`.
   Microsoft Edge WebView2 is required; it ships with Windows 10 and 11.
@@ -101,7 +101,7 @@ cd packaging/arch && makepkg -si
 
 Requirements: stable Rust, Node 20+, and on Linux WebKitGTK 4.1. On Windows the same
 commands produce `src-tauri\target\release\chronicle.exe`; the
-[Build workflow](.github/workflows/build.yml) builds Windows and Linux on every push.
+[Build workflow](.github/workflows/build.yml) builds Windows and Linux when started by hand.
 
 ## Credits and license
 
