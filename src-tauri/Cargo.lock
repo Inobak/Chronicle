@@ -2496,6 +2496,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 [[package]]
 name = "ludusavi"
 version = "0.31.0"
+source = "git+https://github.com/mtkennerly/ludusavi?rev=85efe3e934011a1930c29e688aad989eb60835d3#85efe3e934011a1930c29e688aad989eb60835d3"
 dependencies = [
  "base64 0.22.1",
  "bitcode",

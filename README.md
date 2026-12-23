@@ -2,52 +2,60 @@
 
 # Chronicle
 
-Chronicle est un fork de [Ludusavi](https://github.com/mtkennerly/ludusavi) : une nouvelle interface de bureau, en Tauri 2 + Svelte 5, qui tient la chronique de tes sauvegardes de jeux.
-Le scan, la sauvegarde et la restauration passent par la crate `ludusavi` de ce dépôt
-(le même code que le binaire officiel). Seule l'interface change.
+Chronicle is a desktop app for backing up your PC game saves, built around a timeline:
+every game shows its backup history, what changed since the last backup, and when the
+next automatic backup will run.
 
-![Capture](capture.png)
+It is built with Tauri 2 and Svelte 5. Scanning, backup, restore and cloud sync are
+handled by the engine of [Ludusavi](https://github.com/mtkennerly/ludusavi), used as a
+library, and game save locations come from the
+[Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), compiled from
+[PCGamingWiki](https://www.pcgamingwiki.com). Chronicle reads and writes the same
+`config.yaml` and the same backup format, so it works side by side with the `ludusavi`
+command line and any timer that runs it.
 
-## Ce qu'elle fait
+![Chronicle](capture.png)
 
-- Liste des jeux groupée par état : à sauvegarder (modifiés ou nouveaux), à jour,
-  sauvegardés mais absents de ce PC, désactivés.
-- Fiche du jeu : bannière, état, historique en frise (prochaine sauvegarde automatique
-  comprise), fichiers modifiés depuis la dernière sauvegarde, emplacements des données.
-- Restauration depuis n'importe quel point de l'historique, avec un aperçu des fichiers
-  remplacés avant de confirmer.
-- « Sauvegarder maintenant » pour un jeu, ou tous les jeux modifiés d'un coup.
-- Menu roue crantée : réglages, jeux personnalisés, cloud, relancer l'analyse, ouvrir config.yaml.
-- Réglages modifiables, enregistrés dans `config.yaml` (une copie de l'ancien fichier est
-  gardée dans `config.yaml.ui-bak`) : langue, dossiers de sauvegarde et de restauration,
-  format et compression, rétention (préréglages ou nombres libres, et règle par jeu),
-  sources (ajout, ordre, détection), redirections, filtres, cloud rclone (connexion,
-  envoi et récupération avec aperçu), manifestes secondaires, threads.
-- Jeux personnalisés : nouveau jeu ou complément d'un jeu connu (chemins, préfixes Wine,
-  registre, alias, rétention propre). Le bouton réglages de la fiche d'un jeu y mène directement.
-- Interface en français et en anglais ; les autres langues reprennent les traductions
-  de Ludusavi quand un libellé existe, sinon l'anglais.
-- Palettes : Chronologie, Catppuccin Mocha et Latte, Tokyo Night, Nord, Dracula, Gruvbox, Rosé Pine.
-- Icône dans la zone de notification : ouvrir, sauvegarder maintenant (tous les jeux
-  modifiés), quitter. Option pour que fermer la fenêtre la cache au lieu de quitter.
-- Raccourcis : `Ctrl F` chercher, `↑` `↓` changer de jeu, `Ctrl ,` réglages,
-  `Ctrl S` enregistrer, `F5` relancer l'analyse.
+## Features
 
-## Jaquettes
+- **Games grouped by state**: to back up (changed or new), up to date, backed up but
+  missing from this PC, disabled.
+- **Game page**: banner, history as a timeline (including the next scheduled backup),
+  files changed since the last backup, save locations.
+- **Restore** from any point in the history, with a preview of the files that will be
+  replaced before you confirm.
+- **Back up now** for one game, or every changed game at once.
+- **Unrecognized games**: Chronicle looks through Wine and Proton prefixes (your sources,
+  Steam's `compatdata`, Hydra and Heroic prefixes) for save folders that no known game
+  claims, names them, and adds them as custom games in one click. Useful for games too
+  recent or too small to be in the manifest yet.
+- **Metadata providers**, in an order you choose: Steam, Heroic and Lutris libraries
+  (local), IGDB, GOG, SteamGridDB and VNDB. They name and illustrate games, including
+  unrecognized ones; they never decide where saves are.
+- **Editable settings**, saved to `config.yaml` (the previous file is kept as
+  `config.yaml.ui-bak`): language, backup and restore folders, format and compression,
+  retention (presets or custom, per game too), sources, redirects, filters, rclone cloud
+  sync, secondary manifests.
+- **Custom games**: new games or additions to known ones (paths, Wine prefixes, registry,
+  aliases, own retention).
+- **Themes**: Chronologie, Catppuccin Mocha and Latte, Tokyo Night, Nord, Dracula, Gruvbox,
+  Rosé Pine.
+- **System tray**: open, back up now, quit; closing the window keeps Chronicle in the tray.
+  Optional start with the session.
+- **Shortcuts**: `Ctrl F` search, `↑` `↓` switch games, `Ctrl ,` settings, `Ctrl S` save,
+  `F5` rescan.
+- **Languages**: English and French, plus the languages Ludusavi is translated into.
 
-Ordre de recherche : cache disque de l'interface (`~/.cache/ludusavi-ui/art`), cache local
-de Steam, SteamGridDB si une clé d'API est renseignée (Apparence › Jaquettes ; gratuite sur
-steamgriddb.com, elle couvre aussi les jeux hors Steam), puis le CDN de Steam.
+## Files
 
-## Fichiers
+- `~/.config/ludusavi/config.yaml` (or the folder given by `LUDUSAVI_CONFIG_DIR`):
+  shared with the `ludusavi` command line.
+- `~/.config/ludusavi-ui/settings.json`: Chronicle's own settings (theme, tray, metadata
+  providers and their keys). Kept out of `config.yaml` because Ludusavi rewrites that file
+  and drops fields it does not know. Readable by you only.
+- `~/.cache/ludusavi-ui/`: artwork and name caches.
 
-- `~/.config/ludusavi/config.yaml` (ou le dossier donné par `LUDUSAVI_CONFIG_DIR`) : la
-  config de Ludusavi, partagée avec le binaire officiel et le timer.
-- `~/.config/ludusavi-ui/settings.json` (nom historique, conservé pour ne pas perdre les réglages) : réglages propres à l'interface (palette, clé
-  SteamGridDB, zone de notification). La zone de notification n'est pas dans config.yaml
-  parce que Ludusavi 0.31 réécrit ce fichier et efface les champs qu'il ne connaît pas.
-
-## Compiler
+## Build
 
 ```bash
 npm install
@@ -55,6 +63,16 @@ npx tauri build --no-bundle
 ./src-tauri/target/release/chronicle
 ```
 
-Pour développer : `npx tauri dev`.
+For development: `npx tauri dev`.
 
-Prérequis : Rust stable, Node 20+, WebKitGTK 4.1.
+Requirements: stable Rust, Node 20+, WebKitGTK 4.1.
+
+## Credits and license
+
+Chronicle is released under the MIT license (see `LICENSE`).
+
+- Backup engine: [Ludusavi](https://github.com/mtkennerly/ludusavi) by Matthew T.
+  Kennerly, MIT. The translation files in `lang/` come from Ludusavi and its translators.
+  See `NOTICE`.
+- Save locations: the Ludusavi manifest, built from PCGamingWiki.
+- Chronicle is not affiliated with Ludusavi or PCGamingWiki.

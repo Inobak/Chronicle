@@ -57,7 +57,7 @@ macro_rules! ftl {
     ($($id:literal => $file:literal),* $(,)?) => {
         fn ftl_source(id: &str) -> Option<&'static str> {
             match id {
-                $($id => Some(include_str!(concat!("../../../lang/", $file))),)*
+                $($id => Some(include_str!(concat!("../../lang/", $file))),)*
                 _ => None,
             }
         }

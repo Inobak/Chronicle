@@ -28,7 +28,7 @@ pub fn set_autostart(enabled: bool) -> CmdResult<()> {
     let exe = std::env::current_exe().map_err(err)?;
     let exe = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let content = format!(
-        "[Desktop Entry]\nType=Application\nName=Chronicle\nComment=Sauvegarde de parties (fork de Ludusavi)\nExec=\"{exe}\" --hidden\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=Chronicle\nComment=Sauvegarde de parties (moteur Ludusavi)\nExec=\"{exe}\" --hidden\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     );
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(err)?;
