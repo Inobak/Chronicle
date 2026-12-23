@@ -502,6 +502,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "chronicle"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dirs 5.0.1",
+ "libc",
+ "ludusavi",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2404,27 +2425,6 @@ dependencies = [
  "windows 0.60.0",
  "winreg 0.52.0",
  "zip",
-]
-
-[[package]]
-name = "ludusavi-ui"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "dirs 5.0.1",
- "libc",
- "ludusavi",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_yaml",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tempfile",
- "walkdir",
 ]
 
 [[package]]

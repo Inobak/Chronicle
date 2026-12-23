@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Ludusavi",
-  "mainBinaryName": "ludusavi-ui",
+  "productName": "Chronicle",
+  "mainBinaryName": "chronicle",
   "version": "0.1.0",
-  "identifier": "io.github.ludusavi-ui",
+  "identifier": "io.github.chronicle",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Ludusavi", "width": 1280, "height": 840, "minWidth": 900, "minHeight": 600, "decorations": true }
+      { "title": "Chronicle", "width": 1280, "height": 840, "minWidth": 900, "minHeight": 600, "decorations": true }
     ],
     "security": { "csp": null }
   },

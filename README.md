@@ -1,6 +1,6 @@
-# Ludusavi — interface « Chronologie »
+# Chronicle
 
-Nouvelle interface de bureau pour Ludusavi, en Tauri 2 + Svelte 5.
+Chronicle est un fork de [Ludusavi](https://github.com/mtkennerly/ludusavi) : une nouvelle interface de bureau, en Tauri 2 + Svelte 5, qui tient la chronique de tes sauvegardes de jeux.
 Le scan, la sauvegarde et la restauration passent par la crate `ludusavi` de ce dépôt
 (le même code que le binaire officiel). Seule l'interface change.
 
@@ -41,7 +41,7 @@ steamgriddb.com, elle couvre aussi les jeux hors Steam), puis le CDN de Steam.
 
 - `~/.config/ludusavi/config.yaml` (ou le dossier donné par `LUDUSAVI_CONFIG_DIR`) : la
   config de Ludusavi, partagée avec le binaire officiel et le timer.
-- `~/.config/ludusavi-ui/settings.json` : réglages propres à l'interface (palette, clé
+- `~/.config/ludusavi-ui/settings.json` (nom historique, conservé pour ne pas perdre les réglages) : réglages propres à l'interface (palette, clé
   SteamGridDB, zone de notification). La zone de notification n'est pas dans config.yaml
   parce que Ludusavi 0.31 réécrit ce fichier et efface les champs qu'il ne connaît pas.
 
@@ -50,7 +50,7 @@ steamgriddb.com, elle couvre aussi les jeux hors Steam), puis le CDN de Steam.
 ```bash
 npm install
 npx tauri build --no-bundle
-./src-tauri/target/release/ludusavi-ui
+./src-tauri/target/release/chronicle
 ```
 
 Pour développer : `npx tauri dev`.

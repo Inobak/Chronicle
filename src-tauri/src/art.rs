@@ -83,7 +83,7 @@ fn find_named(dir: &Path, names: &[&str], depth: u8) -> Option<PathBuf> {
 pub(crate) fn client() -> Option<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent("ludusavi-ui")
+        .user_agent("chronicle")
         .build()
         .ok()
 }

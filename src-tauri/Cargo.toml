@@ -1,8 +1,8 @@
 [package]
-name = "ludusavi-ui"
+name = "chronicle"
 version = "0.1.0"
 edition = "2024"
-description = "Interface « Chronologie » pour Ludusavi"
+description = "Chronicle : fork de Ludusavi avec une nouvelle interface"
 license = "MIT"
 
 [workspace]

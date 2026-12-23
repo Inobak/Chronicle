@@ -303,7 +303,7 @@
   <aside aria-label={t("aside.label")}>
     <div class="top">
       <div class="brand-row">
-        <button class="brand" onclick={() => (view = "games")}>Ludusavi</button>
+        <button class="brand" onclick={() => (view = "games")}>Chronicle</button>
         <div class="menu-wrap">
           <button
             class="gear"
