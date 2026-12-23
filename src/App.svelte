@@ -4,7 +4,7 @@
   import { applyTheme } from "./lib/themes.js";
   import { api, buildGames, formatBytes, relative, shortPath } from "./lib/api.js";
   import { i18n, setLanguage, t } from "./lib/i18n.svelte.js";
-  import logo from "./assets/logo.png";
+  import logo from "./assets/logo.svg";
   import Cover from "./lib/Cover.svelte";
   import Icon from "./lib/Icon.svelte";
   import GameDetail from "./lib/GameDetail.svelte";
