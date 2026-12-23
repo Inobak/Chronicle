@@ -35,6 +35,7 @@
     "targets": [
       "nsis",
       "deb",
+      "rpm",
       "appimage"
     ],
     "shortDescription": "Game save backups with a timeline UI",
@@ -42,6 +43,7 @@
       "nsis": {
         "installMode": "currentUser"
       }
-    }
+    },
+    "linux": {}
   }
 }

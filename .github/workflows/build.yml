@@ -1,13 +1,9 @@
 name: Build
 
+# Manual only, to save GitHub Actions minutes: releases are built locally with
+# scripts/release.sh. Run this from the Actions tab to check a clean Windows/Linux build.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   windows:
@@ -28,21 +24,6 @@ jobs:
       - name: Installer (NSIS)
         shell: bash
         run: npx tauri build --bundles nsis --config '{"bundle":{"active":true}}'
-      # Rolling pre-release "nightly", replaced on every push to main.
-      # Release files do not count against the Actions artifact storage quota.
-      - name: Publish the nightly pre-release
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir dist-release
-          cp src-tauri/target/release/chronicle.exe dist-release/Chronicle-windows-portable.exe
-          cp src-tauri/target/release/bundle/nsis/*-setup.exe dist-release/Chronicle-windows-setup.exe
-          gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly dist-release/* --prerelease --target "$GITHUB_SHA" \
-            --title "Nightly (${GITHUB_SHA::7})" \
-            --notes "Automatic Windows build of ${GITHUB_SHA::7}, not tested yet. Setup installs for the current user; the portable exe runs as is. Requires Microsoft Edge WebView2 (included in Windows 10 and 11)."
 
   linux:
     runs-on: ubuntu-24.04

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Build Chronicle for Windows and Linux on this machine and publish the files as a GitHub
+# release, without GitHub Actions.
+#
+#   scripts/release.sh            # rolling pre-release "nightly" (replaced each time)
+#   scripts/release.sh v0.2.0     # versioned release
+#
+# Needs: rustup + target x86_64-pc-windows-msvc, cargo-xwin, node, gh (logged in).
+# Optional: makensis (AUR package "nsis") to also build the Windows installer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+
+TAG="${1:-nightly}"
+SHA="$(git rev-parse --short HEAD)"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+
+echo "==> Windows portable exe (cross-compiled with cargo-xwin)"
+npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+cp src-tauri/target/x86_64-pc-windows-msvc/release/chronicle.exe "$OUT/Chronicle-windows-portable.exe"
+
+if command -v makensis >/dev/null; then
+  echo "==> Windows installer (NSIS)"
+  npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis \
+    --config '{"bundle":{"active":true}}'
+  cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe "$OUT/Chronicle-windows-setup.exe"
+else
+  echo "==> makensis not found: skipping the Windows installer"
+fi
+
+echo "==> Linux packages (deb, rpm, AppImage)"
+NO_STRIP=1 npx tauri build --bundles deb,rpm,appimage --config '{"bundle":{"active":true}}'
+cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm/*.rpm \
+   src-tauri/target/release/bundle/appimage/*.AppImage "$OUT/"
+
+(cd "$OUT" && sha256sum * > SHA256SUMS)
+ls -lh "$OUT"
+
+if [ "$TAG" = nightly ]; then
+  gh release delete nightly --cleanup-tag --yes >/dev/null 2>&1 || true
+  gh release create nightly "$OUT"/* --prerelease --target "$(git rev-parse HEAD)" \
+    --title "Nightly ($SHA)" \
+    --notes "Local build of $SHA. Windows: setup installs for the current user, the portable exe runs as is (needs Microsoft Edge WebView2, included in Windows 10 and 11). Linux: AppImage, deb and rpm. Not tested on every platform yet."
+else
+  gh release create "$TAG" "$OUT"/* --target "$(git rev-parse HEAD)" --title "Chronicle $TAG" --generate-notes
+fi
+echo "==> Done: $(gh release view "$TAG" --json url -q .url)"
