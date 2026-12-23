@@ -18,19 +18,23 @@ command line and any timer that runs it.
 
 ## Platforms
 
-- **Linux**: the main platform, used daily. Automatic backups come from a systemd user
-  timer named `ludusavi-backup.timer` that runs `chronicle backup` (headless; `ludusavi backup --force`
-  works too); Chronicle shows when it
-  will run next. Unrecognized games are searched for in Wine and Proton prefixes.
+- **Linux**: the main platform, used daily. Automatic backups use a systemd user timer,
+  `chronicle-backup.timer`, that runs `chronicle backup --scheduled` without a window
+  (`chronicle backup` alone backs up everything at once). If you already have a timer named
+  `ludusavi-backup.timer`, Chronicle uses that one instead. Unrecognized games are searched
+  for in Wine and Proton prefixes.
 - **Windows**: builds and runs (portable `.exe` or installer from the
-  [Build workflow](../../actions/workflows/build.yml)), but is still being tested. There is
-  no scheduled backup yet: back up from the window or from the tray icon. Unrecognized
+  [Build workflow](../../actions/workflows/build.yml)), but is still being tested. Automatic
+  backups use a task named "Chronicle backup" in the Task Scheduler. Unrecognized
   games are searched for in `AppData\LocalLow`, `Documents\My Games` and `Saved Games`.
   Microsoft Edge WebView2 is required; it ships with Windows 10 and 11.
-- **macOS**: should build, never tested.
+- **macOS**: should build, never tested. No automatic backup yet.
 
 ## Features
 
+- **Automatic backup**: on by default, every hour, even when the window is closed. Choose
+  another interval (5 minutes to 30 days) or turn it off in Settings; each game can also
+  have its own interval, or be left out, on its page.
 - **Games grouped by state**: to back up (changed or new), up to date, backed up but
   missing from this PC, disabled.
 - **Game page**: banner, history as a timeline (including the next scheduled backup),
@@ -71,6 +75,7 @@ Paths are given for Linux; on Windows, `~/.config` is `%APPDATA%` and `~/.cache`
 - `~/.config/ludusavi-ui/settings.json`: Chronicle's own settings (theme, tray, metadata
   providers and their keys). Kept out of `config.yaml` because Ludusavi rewrites that file
   and drops fields it does not know. Readable by you only.
+- `~/.config/ludusavi-ui/schedule*.json`: automatic backup intervals and latest runs.
 - `~/.cache/ludusavi-ui/`: artwork and name caches.
 
 ## Build

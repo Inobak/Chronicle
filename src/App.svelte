@@ -57,7 +57,7 @@
   const currentUnknown = $derived(unknown.find((u) => "?" + u.id === selected) ?? null);
   const pendingBackup = $derived(games.filter((g) => g.status.key === "changed" || g.status.key === "new"));
   const totalBytes = $derived(games.reduce((t, g) => t + g.bytes, 0));
-  const nextRun = $derived(cfg?.timer?.NextElapseUSecRealtime ? new Date(cfg.timer.NextElapseUSecRealtime * 1000) : null);
+  const nextRun = $derived(cfg?.timer?.next ? new Date(cfg.timer.next * 1000) : null);
 
   $effect(() => {
     if (!selected && flat.length) selected = flat[0].name;
@@ -75,17 +75,50 @@
     if (missing.length) meta = { ...meta, ...(await api.gameMeta(missing)) };
   }
 
-  async function runScan() {
-    scanning = true;
+  let scanId = 0;
+  let lastScan = 0;
+
+  /** `quiet`: background scan, which leaves the buttons usable. Only the latest scan counts. */
+  async function runScan({ quiet = false } = {}) {
+    const id = ++scanId;
+    if (!quiet) scanning = true;
     try {
-      scanResult = await api.scan();
+      const result = await api.scan();
+      if (id !== scanId) return;
+      scanResult = result;
       await loadMeta();
       discover();
     } catch (e) {
-      error = String(e);
+      if (!quiet) error = String(e);
     } finally {
-      scanning = false;
+      if (!quiet) scanning = false;
+      lastScan = Date.now();
     }
+  }
+
+  /** The automatic backup runs outside the app: read its state and the backup list again. */
+  async function refreshTimer() {
+    const { timer } = await api.config();
+    const ran = cfg.timer?.next !== timer?.next;
+    cfg = { ...cfg, timer };
+    if (ran && !busy) await loadBackups();
+  }
+
+  /** Back on the window, maybe after a game: what is on screen may be out of date. */
+  async function onFocus() {
+    if (!cfg || !scanResult || busy || scanning || restoring || Date.now() - lastScan < 30000) return;
+    lastScan = Date.now();
+    try {
+      await refreshTimer();
+    } catch (e) {
+      console.warn("focus", e);
+    }
+    if (!busy && !scanning) await runScan({ quiet: true });
+  }
+
+  function tick() {
+    now = new Date();
+    if (cfg?.timer?.enabled && (!nextRun || nextRun < now)) refreshTimer().catch(() => {});
   }
 
   async function discover() {
@@ -160,6 +193,7 @@
   }
 
   async function backUp(names) {
+    scanId++; // a scan still running would show the state from before this backup
     busy = { label: names.length === 1 ? t("busy.backingUpOne", { name: names[0] }) : t("busy.backingUpMany", { n: names.length }) };
     try {
       const out = await api.backUp(names);
@@ -295,7 +329,7 @@
     refresh();
     api.uiSettings().then((u) => u?.theme && applyTheme(u.theme)).catch(() => {});
     const unlisten = listen("tray-backup", trayBackup);
-    const timer = setInterval(() => (now = new Date()), 30000);
+    const timer = setInterval(tick, 30000);
     return () => {
       clearInterval(timer);
       unlisten.then((f) => f());
@@ -303,7 +337,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} onclick={() => (menuOpen = false)} />
+<svelte:window onkeydown={onKey} onfocus={onFocus} onclick={() => (menuOpen = false)} />
 
 <div class="shell" lang={i18n.lang}>
   <aside aria-label={t("aside.label")}>
@@ -397,13 +431,11 @@
 
     <footer>
       <div class="status-line">
-        <span class="dot" class:ok={cfg?.timer?.ActiveState === "active"}></span>
+        <span class="dot" class:ok={cfg?.timer?.enabled}></span>
         <span>
-          {#if cfg?.timer?.ActiveState === "active" && nextRun}
-            {t("footer.next", { when: relative(nextRun, now) })}
-          {:else}
-            {t("footer.inactive")}
-          {/if}
+          <button class="timer-link" title={t("settings.schedule")} onclick={() => open("settings", "schedule")}>
+            {cfg?.timer?.enabled && nextRun ? t("footer.next", { when: relative(nextRun, now) }) : cfg?.timer?.enabled ? t("settings.schedule") : t("footer.inactive")}
+          </button>
           <small title={cfg?.backupPath}>{shortPath(cfg?.backupPath ?? "")} · {formatBytes(totalBytes)}</small>
         </span>
       </div>
@@ -419,7 +451,7 @@
       <div class="error-banner"><Icon name="warn" /> {error} <button class="btn btn-ghost btn-small" onclick={refresh}>{t("action.retry")}</button></div>
     {/if}
     {#if view === "settings" && draft}
-      <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onOpenCustom={(name) => (typeof name === "string" ? customize(name) : open("custom"))} {notify} />
+      <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onSchedule={(timer) => (cfg = { ...cfg, timer })} onOpenCustom={(name) => (typeof name === "string" ? customize(name) : open("custom"))} {notify} />
     {:else if view === "custom" && draft}
       <CustomGames bind:config={draft} {games} bind:focus={customFocus} />
     {:else if currentUnknown}
@@ -432,8 +464,10 @@
           game={current}
           {cfg}
           {now}
-          {nextRun}
           {scanning}
+          {notify}
+          onSchedule={(timer) => (cfg = { ...cfg, timer })}
+          onOpenSchedule={() => open("settings", "schedule")}
           busy={!!busy}
           onBackUp={() => backUp([current.name])}
           onRestore={(entry) => (restoring = { game: current, entry })}
@@ -521,6 +555,8 @@
   .status-line { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; font-weight: 600; }
   .status-line .dot { margin-top: 5px; }
   .status-line > span { min-width: 0; }
+  .timer-link { padding: 0; text-align: left; font: inherit; color: inherit; }
+  .timer-link:hover { color: var(--accent); text-decoration: underline; }
   .status-line small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 3px; }
 
   main { flex: 1; min-width: 0; overflow-y: auto; position: relative; }

@@ -11,6 +11,7 @@ mod discover;
 mod headless;
 mod meta;
 mod providers;
+mod schedule;
 mod settings;
 mod tray;
 
@@ -51,14 +52,16 @@ pub(crate) fn load_config() -> CmdResult<Config> {
 pub(crate) fn manifest(state: &AppState, config: &Config) -> Manifest {
     let mut guard = state.manifest.lock().unwrap();
     if guard.is_none() {
-        // On a fresh install there is no database yet: download it once.
-        let loaded = Manifest::load().or_else(|_| {
+        // On a fresh install there is no database yet: download it once. The engine does not
+        // report a missing file, it gives an empty database.
+        let load = || Manifest::load().ok().filter(|x| !x.0.is_empty());
+        let loaded = load().or_else(|| {
             headless::update_manifest(&mut config.clone());
-            Manifest::load()
+            load()
         });
         match loaded {
-            Ok(x) => *guard = Some(x),
-            Err(_) => return Manifest::default().with_extensions(config),
+            Some(x) => *guard = Some(x),
+            None => return Manifest::default().with_extensions(config),
         }
     }
     guard.as_ref().unwrap().clone().with_extensions(config)
@@ -82,72 +85,6 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T>
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
 }
 
-/// Timer systemd `ludusavi-backup.timer` (Linux). Ailleurs, pas de sauvegarde planifiée connue.
-#[cfg(not(target_os = "linux"))]
-fn systemd_timer() -> Value {
-    Value::Null
-}
-
-#[cfg(target_os = "linux")]
-fn systemd_timer() -> Value {
-    let out = std::process::Command::new("systemctl")
-        .args([
-            "--user",
-            "show",
-            "ludusavi-backup.timer",
-            "-p",
-            "ActiveState,NextElapseUSecRealtime,LastTriggerUSec",
-            "--timestamp=unix",
-        ])
-        .output();
-    let Ok(out) = out else { return Value::Null };
-    let mut map = serde_json::Map::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            let v = v.trim();
-            let parsed = v
-                .strip_prefix('@')
-                .and_then(|s| s.parse::<i64>().ok())
-                .map(Value::from)
-                .unwrap_or_else(|| Value::from(v));
-            map.insert(k.to_string(), parsed);
-        }
-    }
-    // Timer monotone (OnUnitActiveSec) : systemd ne donne pas d'heure réelle, on la calcule.
-    if map.get("NextElapseUSecRealtime").and_then(|v| v.as_i64()).is_none()
-        && let Some(next) = monotonic_next_elapse()
-    {
-        map.insert("NextElapseUSecRealtime".into(), Value::from(next));
-    }
-    Value::Object(map)
-}
-
-#[cfg(target_os = "linux")]
-fn monotonic_next_elapse() -> Option<i64> {
-    let out = std::process::Command::new("busctl")
-        .args([
-            "--user",
-            "get-property",
-            "org.freedesktop.systemd1",
-            "/org/freedesktop/systemd1/unit/ludusavi_2dbackup_2etimer",
-            "org.freedesktop.systemd1.Timer",
-            "NextElapseUSecMonotonic",
-        ])
-        .output()
-        .ok()?;
-    let usec: i64 = String::from_utf8_lossy(&out.stdout).trim().strip_prefix("t ")?.parse().ok()?;
-    if usec <= 0 {
-        return None;
-    }
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: clock_gettime écrit seulement dans `ts`.
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } != 0 {
-        return None;
-    }
-    let mono_now = ts.tv_sec as i64 * 1_000_000 + ts.tv_nsec as i64 / 1000;
-    Some(chrono::Utc::now().timestamp() + (usec - mono_now) / 1_000_000)
-}
-
 #[tauri::command]
 async fn get_config() -> CmdResult<Value> {
     blocking(|| {
@@ -157,7 +94,7 @@ async fn get_config() -> CmdResult<Value> {
             "configPath": Config::path().render(),
             "backupPath": config.backup.path.render(),
             "restorePath": config.restore.path.render(),
-            "timer": systemd_timer(),
+            "timer": schedule::status_json(),
         }))
     })
     .await
@@ -293,15 +230,16 @@ fn main() -> std::process::ExitCode {
     if let Some(dir) = std::env::var_os("LUDUSAVI_CONFIG_DIR") {
         *ludusavi::prelude::CONFIG_DIR.lock().unwrap() = Some(PathBuf::from(dir));
     }
-    // Headless mode, used by the systemd timer: no window, no display needed.
+    // Headless mode, used by timers: no window, no display needed.
     if std::env::args().nth(1).as_deref() == Some("backup") {
-        return headless::backup();
+        return headless::backup(std::env::args().any(|x| x == "--scheduled"));
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {
             tray::setup(app.handle())?;
+            schedule::init();
             // Lancé avec la session (`--hidden`) : on reste dans la zone de notification.
             if !std::env::args().any(|a| a == "--hidden") {
                 tray::show_main(app.handle());
@@ -332,7 +270,9 @@ fn main() -> std::process::ExitCode {
             cloud::cloud_remove,
             cloud::cloud_sync,
             discover::discover_unknown,
-            settings::check_igdb
+            settings::check_igdb,
+            schedule::set_schedule,
+            schedule::set_game_schedule
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Chronicle");

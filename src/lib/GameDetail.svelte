@@ -3,8 +3,10 @@
   import { t } from "./i18n.svelte.js";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
+  import IntervalPicker from "./IntervalPicker.svelte";
+  import { intervalLabel } from "./intervals.js";
 
-  let { game, cfg, now, nextRun, scanning, busy, onBackUp, onRestore, onCustomize } = $props();
+  let { game, cfg, now, scanning, busy, onBackUp, onSchedule, onOpenSchedule, notify, onRestore, onCustomize } = $props();
 
   let showAll = $state(false);
 
@@ -13,7 +15,25 @@
   const backupDirCount = $derived(game.history.filter((h) => h.role === "backup").length);
   const canBackUp = $derived(game.status.key === "changed" || game.status.key === "new");
   const willPrune = $derived(canBackUp && retention > 0 && backupDirCount >= retention);
-  const autoEnabled = $derived(cfg?.timer?.ActiveState === "active" && game.status.key !== "off" && game.status.key !== "absent");
+  const autoEnabled = $derived(cfg?.timer?.enabled && game.status.key !== "off" && game.status.key !== "absent");
+  const timer = $derived(cfg?.timer ?? {});
+  const own = $derived(timer.games?.[game.name] ?? null);
+  const next = $derived(own ? own.next : timer.next);
+  const nextRun = $derived(next ? new Date(next * 1000) : null);
+  let scheduleBusy = $state(false);
+
+  /** "" follows the general setting, 0 is never. */
+  async function setInterval(value) {
+    scheduleBusy = true;
+    try {
+      onSchedule(await api.setGameSchedule(game.name, value === "" ? null : value));
+      notify(t("toast.saved"));
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      scheduleBusy = false;
+    }
+  }
   const roles = $derived(new Set(game.history.map((h) => h.role)));
   const store = $derived(game.custom ? t("detail.customGame") : game.steamId ? "Steam" : t("detail.manifest"));
   const metaLine = $derived(
@@ -57,8 +77,8 @@
     </div>
     <h1>{game.display}</h1>
     <div class="actions">
-      {#if canBackUp || game.status.key === "ok"}
-        <button class="btn {canBackUp ? 'btn-primary' : 'btn-glass'}" disabled={busy} onclick={onBackUp}>
+      {#if canBackUp}
+        <button class="btn btn-primary" disabled={busy} onclick={onBackUp}>
           <Icon name="save" size={16} stroke={2.4} />{t("action.backUpNow")}
         </button>
       {/if}
@@ -155,6 +175,24 @@
       {/if}
       <button class="link add-path" onclick={onCustomize}><Icon name="plus" size={13} />{t("detail.addPath")}</button>
     </div>
+    {#if timer.supported && game.status.key !== "off"}
+      <div class="auto">
+        <h2 class="eyebrow">{t("settings.schedule")}</h2>
+        <div class="panel">
+          {#if timer.enabled}
+            <IntervalPicker
+              value={own ? own.minutes : ""}
+              extra={[{ value: "", label: t("schedule.follow", { interval: intervalLabel(timer.minutes ?? 60) }) }, { value: 0, label: t("schedule.never") }]}
+              label={t("settings.schedule")}
+              disabled={scheduleBusy}
+              onpick={setInterval}
+            />
+          {:else}
+            <button class="link" style="text-align:left" onclick={onOpenSchedule}>{t("footer.inactive")}</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </section>
 </div>
 
@@ -201,6 +239,7 @@
   .card:hover .restore, .latest .restore { opacity: 1; }
   .none { color: var(--muted); padding: 12px 0; }
 
+  .auto { margin-top: 28px; }
   .files-head { display: flex; justify-content: space-between; align-items: baseline; }
   .link { color: var(--accent); font-size: 12px; font-weight: 600; }
   .link:hover { text-decoration: underline; }

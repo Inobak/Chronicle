@@ -1,5 +1,6 @@
 //! `chronicle backup`: back up every game without opening a window, for timers and scripts.
-//! Behaves like `ludusavi backup --force`.
+//! Behaves like `ludusavi backup --force`. With `--scheduled` (our own timer), only what is due
+//! according to the intervals set in the app.
 
 use std::process::ExitCode;
 
@@ -13,8 +14,10 @@ use ludusavi::{
         config::Config,
         manifest::Manifest,
     },
-    scan::ScanChange,
+    scan::{OperationStepDecision, ScanChange},
 };
+
+use crate::schedule::{self, Due};
 
 /// Downloads the game database if it is missing or out of date. A failure is not fatal:
 /// the copy already on disk is used.
@@ -25,7 +28,14 @@ pub fn update_manifest(config: &mut Config) {
     }
 }
 
-pub fn backup() -> ExitCode {
+pub fn backup(scheduled: bool) -> ExitCode {
+    let now = chrono::Utc::now().timestamp();
+    let due = if scheduled { schedule::due(now) } else { Due::AllExcept(vec![]) };
+    if due == Due::Only(vec![]) {
+        println!("Nothing due");
+        return ExitCode::SUCCESS;
+    }
+
     let mut config = match Config::load() {
         Ok(x) => x,
         Err(e) => {
@@ -43,9 +53,32 @@ pub fn backup() -> ExitCode {
         }
     };
 
+    let games = match &due {
+        Due::AllExcept(except) => {
+            // In memory only: the config file is not written.
+            config.backup.ignored_games.extend(except.iter().cloned());
+            vec![]
+        }
+        Due::Only(names) => {
+            // One unknown name (a removed custom game) would make the engine refuse them all.
+            let known: Vec<_> = names
+                .iter()
+                .filter(|x| manifest.0.contains_key(*x) && config.is_game_enabled_for_backup(x))
+                .cloned()
+                .collect();
+            if known.is_empty() {
+                schedule::record(&due, now);
+                println!("Nothing due");
+                return ExitCode::SUCCESS;
+            }
+            known
+        }
+    };
+
     let dir = config.backup.path.render();
     let mut app = Ludusavi::new(config, manifest);
     let output = match app.back_up(parameters::BackUp {
+        games,
         finality: Finality::Final,
         ..Default::default()
     }) {
@@ -56,8 +89,15 @@ pub fn backup() -> ExitCode {
         }
     };
 
+    if scheduled {
+        schedule::record(&due, now);
+    }
+
     for (name, game) in &output.games {
-        if let ApiGame::Operative { change, failed, .. } = game {
+        if let ApiGame::Operative { decision, change, failed, .. } = game {
+            if *decision != OperationStepDecision::Processed {
+                continue;
+            }
             if *failed {
                 println!("{name}: failed");
             } else if !matches!(change, ScanChange::Same) {

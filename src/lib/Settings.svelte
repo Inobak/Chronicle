@@ -1,17 +1,20 @@
 <script>
   import { onMount } from "svelte";
-  import { api, shortPath } from "./api.js";
+  import { api, relative, shortPath } from "./api.js";
   import { t, coverage } from "./i18n.svelte.js";
   import { THEMES, applyTheme } from "./themes.js";
   import Icon from "./Icon.svelte";
   import Toggle from "./Toggle.svelte";
   import PathField from "./PathField.svelte";
+  import IntervalPicker from "./IntervalPicker.svelte";
+  import { intervalLabel } from "./intervals.js";
   import ListEditor from "./ListEditor.svelte";
 
-  let { config = $bindable(), cfg, games, section = $bindable("general"), onCloudChanged, onOpenCustom, notify } = $props();
+  let { config = $bindable(), cfg, games, section = $bindable("general"), onCloudChanged, onSchedule, onOpenCustom, notify } = $props();
 
   const SECTIONS = [
     { id: "general", icon: "sliders" },
+    { id: "schedule", icon: "clock" },
     { id: "appearance", icon: "palette" },
     { id: "storage", icon: "server" },
     { id: "retention", icon: "layers" },
@@ -51,6 +54,24 @@
   const rcloneUnsaved = $derived(
     config.apps.rclone.path !== cfg.config.apps.rclone.path || config.apps.rclone.arguments !== cfg.config.apps.rclone.arguments,
   );
+
+  const timer = $derived(cfg.timer ?? {});
+  const interval = $derived(timer.minutes ?? 60);
+  let scheduleBusy = $state(false);
+
+  async function changeSchedule(change) {
+    scheduleBusy = true;
+    try {
+      onSchedule(await change());
+      notify(t("toast.saved"));
+    } catch (e) {
+      notify(String(e), "warn");
+    } finally {
+      scheduleBusy = false;
+    }
+  }
+
+  const setSchedule = (enabled, minutes) => changeSchedule(() => api.setSchedule(enabled, minutes));
 
   let navEl;
 
@@ -284,6 +305,32 @@
         <Toggle checked={ui.closeToTray} title={t("general.tray")} help={t("general.trayHelp")} onchange={(on) => { ui.closeToTray = on; saveUi(); }} />
         <Toggle bind:checked={config.release.check} title={t("general.updates")} help={t("general.updatesHelp")} />
       </div>
+
+    {:else if section === "schedule"}
+      <header><h2>{t("settings.schedule")}</h2><p>{t("schedule.intro")}</p></header>
+      {#if !timer.supported}
+        <div class="card"><span class="help warn">{t("schedule.unsupported")}</span></div>
+      {:else}
+        <div class="card">
+          <Toggle checked={!!timer.enabled} disabled={scheduleBusy} title={t("schedule.enable")} help={timer.enabled && timer.next ? t("footer.next", { when: relative(new Date(timer.next * 1000)) }) : ""} onchange={(on) => setSchedule(on, interval)} />
+        </div>
+        {#if timer.enabled}
+          <div class="card">
+            <h3>{t("schedule.every")}</h3>
+            <IntervalPicker value={timer.minutes} label={t("schedule.every")} disabled={scheduleBusy} onpick={(m) => setSchedule(true, m)} />
+          </div>
+          <div class="card">
+            <span class="help">{t("schedule.perGame")}</span>
+            {#each Object.entries(timer.games ?? {}) as [name, own] (name)}
+              <div class="override">
+                <span class="name">{name}</span>
+                <span class="mini">{own.minutes ? intervalLabel(own.minutes) : t("schedule.never")}</span>
+                <button class="icon-btn" disabled={scheduleBusy} onclick={() => changeSchedule(() => api.setGameSchedule(name, null))} aria-label={t("schedule.reset")} title={t("schedule.reset")}><Icon name="close" size={14} /></button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
 
     {:else if section === "appearance"}
       <header><h2>{t("settings.appearance")}</h2><p>{t("appearance.intro")}</p></header>
@@ -681,7 +728,7 @@
 
 <style>
   .settings { display: flex; min-height: 100%; }
-  .subnav { width: 210px; flex: none; padding: 28px 14px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: flex-start; }
+  .subnav { width: 236px; flex: none; padding: 28px 14px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: flex-start; }
   .subnav h1 { margin: 0 10px 18px; font-family: var(--display); font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
   .subnav button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 9px; text-align: left; color: var(--text-2); font-size: 13.5px; }
   .subnav button:hover { background: var(--hover); color: var(--text); }
