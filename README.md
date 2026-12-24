@@ -28,6 +28,9 @@ command line and any timer that runs it.
   backups use a task named "Chronicle backup" in the Task Scheduler. Unrecognized
   games are searched for in `AppData\LocalLow`, `Documents\My Games` and `Saved Games`.
   Microsoft Edge WebView2 is required; it ships with Windows 10 and 11.
+  On first launch, Windows may show "Windows protected your PC". This is not a crash or a
+  virus alert: Chronicle is a free personal project and is not signed. Click **More info**,
+  then **Run anyway**.
 - **macOS**: should build, never tested. No automatic backup yet.
 
 ## Features

@@ -64,7 +64,7 @@ if [ "$TAG" = nightly ]; then
   gh release delete nightly --cleanup-tag --yes >/dev/null 2>&1 || true
   gh release create nightly "$OUT"/* --prerelease --target "$(git rev-parse HEAD)" \
     --title "Nightly ($SHA)" \
-    --notes "Local build of $SHA. Windows: setup installs for the current user, the portable exe runs as is (needs Microsoft Edge WebView2, included in Windows 10 and 11). Linux: AppImage, deb and rpm. Not tested on every platform yet."
+    --notes "Local build of $SHA. Windows: setup installs for the current user, the portable exe runs as is (needs Microsoft Edge WebView2, included in Windows 10 and 11). If Windows shows \"Windows protected your PC\", click More info, then Run anyway: Chronicle is not signed. Linux: AppImage, deb and rpm. Not tested on every platform yet."
 else
   gh release create "$TAG" "$OUT"/* --target "$(git rev-parse HEAD)" --title "Chronicle $TAG" --generate-notes
 fi
