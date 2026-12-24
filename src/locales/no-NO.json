@@ -26,6 +26,8 @@
   "footer.inactive": "Automatisk sikkerhetskopi er inaktiv",
   "footer.backUpN": "Sikkerhetskopier 1 endret|Sikkerhetskopier {n} endrede",
   "footer.allUpToDate": "Alt er oppdatert",
+  "failure.general": "Automatisk sikkerhetskopiering mislyktes: {error}",
+  "failure.games": "Automatisk sikkerhetskopiering mislyktes for: {names}",
   "action.retry": "Prøv igjen",
   "action.save": "Lagre",
   "action.discard": "Forkast endringer",

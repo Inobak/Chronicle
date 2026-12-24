@@ -26,6 +26,8 @@
   "footer.inactive": "Sauvegarde automatique inactive",
   "footer.backUpN": "Sauvegarder 1 modifié|Sauvegarder {n} modifiés",
   "footer.allUpToDate": "Tout est à jour",
+  "failure.general": "Échec de la sauvegarde automatique : {error}",
+  "failure.games": "Échec de la sauvegarde automatique pour : {names}",
   "action.retry": "Réessayer",
   "action.save": "Enregistrer",
   "action.discard": "Annuler les modifications",

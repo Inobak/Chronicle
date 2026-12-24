@@ -27,6 +27,7 @@ tauri-plugin-dialog = "2"
 serde_yaml = "0.8"
 walkdir = "2.5"
 notify = "8"
+notify-rust = "4"
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 
 # Linux : icône StatusNotifierItem (D-Bus) et horloge monotone pour le timer systemd.

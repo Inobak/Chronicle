@@ -25,7 +25,7 @@ use ludusavi::{
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::ModifyKind};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{AppState, schedule};
+use crate::{AppState, failure, schedule};
 
 /// A game often writes several files in a row: wait for the end, but not forever.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -227,10 +227,20 @@ fn back_up(app: &AppHandle, name: &str) -> Option<Duration> {
         finality: Finality::Final,
         ..Default::default()
     }) {
-        Ok(_) => {
+        Ok(output) if !output.errors.as_ref().is_some_and(|x| x.some_games_failed.is_some()) => {
+            failure::solve([&name.to_string()]);
             let _ = app.emit("game-backed-up", name);
         }
-        Err(e) => eprintln!("{name}: {}", crate::api_err(e)),
+        Ok(_) => {
+            failure::report(vec![name.to_string()], None);
+            let _ = app.emit("backup-failed", name);
+        }
+        Err(e) => {
+            let message = crate::api_err(e);
+            eprintln!("{name}: {message}");
+            failure::report(vec![name.to_string()], Some(message));
+            let _ = app.emit("backup-failed", name);
+        }
     }
     None
 }

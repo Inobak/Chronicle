@@ -26,6 +26,8 @@
   "footer.inactive": "Automatické zálohování neaktivní",
   "footer.backUpN": "one:Zálohovat {n} změněnou|few:Zálohovat {n} změněné|many:Zálohovat {n} změněné|other:Zálohovat {n} změněných",
   "footer.allUpToDate": "Vše je aktuální",
+  "failure.general": "Automatické zálohování selhalo: {error}",
+  "failure.games": "Automatické zálohování selhalo u: {names}",
   "action.retry": "Zkusit znovu",
   "action.save": "Uložit",
   "action.discard": "Zahodit změny",

@@ -26,6 +26,8 @@
   "footer.inactive": "Sao lưu tự động chưa bật",
   "footer.backUpN": "Sao lưu {n} trò chơi đã thay đổi",
   "footer.allUpToDate": "Mọi thứ đã được cập nhật",
+  "failure.general": "Sao lưu tự động thất bại: {error}",
+  "failure.games": "Sao lưu tự động thất bại cho: {names}",
   "action.retry": "Thử lại",
   "action.save": "Lưu",
   "action.discard": "Hủy thay đổi",

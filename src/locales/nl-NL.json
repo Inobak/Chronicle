@@ -26,6 +26,8 @@
   "footer.inactive": "Automatische back-up niet actief",
   "footer.backUpN": "1 gewijzigde back-uppen|{n} gewijzigde back-uppen",
   "footer.allUpToDate": "Alles is bijgewerkt",
+  "failure.general": "Automatische back-up mislukt: {error}",
+  "failure.games": "Automatische back-up mislukt voor: {names}",
   "action.retry": "Opnieuw proberen",
   "action.save": "Opslaan",
   "action.discard": "Wijzigingen verwerpen",

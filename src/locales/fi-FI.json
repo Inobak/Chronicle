@@ -26,6 +26,8 @@
   "footer.inactive": "Automaattinen varmuuskopiointi ei ole käytössä",
   "footer.backUpN": "Varmuuskopioi 1 muuttunut|Varmuuskopioi {n} muuttunutta",
   "footer.allUpToDate": "Kaikki on ajan tasalla",
+  "failure.general": "Automaattinen varmuuskopiointi epäonnistui: {error}",
+  "failure.games": "Automaattinen varmuuskopiointi epäonnistui peleille: {names}",
   "action.retry": "Yritä uudelleen",
   "action.save": "Tallenna",
   "action.discard": "Hylkää muutokset",

@@ -26,6 +26,8 @@
   "footer.inactive": "Automatyczna kopia nieaktywna",
   "footer.backUpN": "one:Zapisz {n} zmienioną|few:Zapisz {n} zmienione|many:Zapisz {n} zmienionych|other:Zapisz {n} zmienionej",
   "footer.allUpToDate": "Wszystko jest aktualne",
+  "failure.general": "Automatyczna kopia zapasowa nie powiodła się: {error}",
+  "failure.games": "Automatyczna kopia zapasowa nie powiodła się dla: {names}",
   "action.retry": "Ponów",
   "action.save": "Zapisz",
   "action.discard": "Odrzuć zmiany",

@@ -26,6 +26,8 @@
   "footer.inactive": "Автокопіювання неактивне",
   "footer.backUpN": "one:Зберегти {n} змінену|few:Зберегти {n} змінені|many:Зберегти {n} змінених|other:Зберегти {n} зміненої",
   "footer.allUpToDate": "Усе актуально",
+  "failure.general": "Помилка автоматичного резервного копіювання: {error}",
+  "failure.games": "Не вдалося автоматично створити резервну копію: {names}",
   "action.retry": "Повторити",
   "action.save": "Зберегти",
   "action.discard": "Скасувати зміни",

@@ -26,6 +26,8 @@
   "footer.inactive": "Aŭtomata savkopiado malaktiva",
   "footer.backUpN": "Savkopii la ŝanĝitan ludon|Savkopii la {n} ŝanĝitajn ludojn",
   "footer.allUpToDate": "Ĉio estas ĝisdata",
+  "failure.general": "Aŭtomata savkopiado malsukcesis: {error}",
+  "failure.games": "Aŭtomata savkopiado malsukcesis por: {names}",
   "action.retry": "Reprovi",
   "action.save": "Konservi",
   "action.discard": "Forĵeti ŝanĝojn",

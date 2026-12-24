@@ -26,6 +26,8 @@
   "footer.inactive": "Copia automática inactiva",
   "footer.backUpN": "Respaldar 1 modificado|Respaldar {n} modificados",
   "footer.allUpToDate": "Todo está al día",
+  "failure.general": "Error en la copia de seguridad automática: {error}",
+  "failure.games": "La copia de seguridad automática falló para: {names}",
   "action.retry": "Reintentar",
   "action.save": "Guardar",
   "action.discard": "Descartar cambios",

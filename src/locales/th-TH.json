@@ -26,6 +26,8 @@
   "footer.inactive": "การสำรองอัตโนมัติไม่ทำงาน",
   "footer.backUpN": "สำรองเกมที่เปลี่ยนแปลง {n} เกม",
   "footer.allUpToDate": "ทุกอย่างเป็นปัจจุบัน",
+  "failure.general": "การสำรองข้อมูลอัตโนมัติล้มเหลว: {error}",
+  "failure.games": "การสำรองข้อมูลอัตโนมัติล้มเหลวสำหรับ: {names}",
   "action.retry": "ลองอีกครั้ง",
   "action.save": "บันทึก",
   "action.discard": "ยกเลิกการเปลี่ยนแปลง",

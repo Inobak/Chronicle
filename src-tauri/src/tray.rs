@@ -7,7 +7,7 @@
 
 use tauri::{AppHandle, Manager, WindowEvent};
 
-fn is_french() -> bool {
+pub fn is_french() -> bool {
     crate::load_config()
         .ok()
         .and_then(|c| serde_json::to_value(c.language).ok())

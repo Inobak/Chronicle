@@ -26,6 +26,8 @@
   "footer.inactive": "Automatische Sicherung inaktiv",
   "footer.backUpN": "1 geändertes sichern|{n} geänderte sichern",
   "footer.allUpToDate": "Alles ist aktuell",
+  "failure.general": "Automatische Sicherung fehlgeschlagen: {error}",
+  "failure.games": "Automatische Sicherung fehlgeschlagen für: {names}",
   "action.retry": "Erneut versuchen",
   "action.save": "Speichern",
   "action.discard": "Änderungen verwerfen",

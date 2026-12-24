@@ -26,6 +26,8 @@
   "footer.inactive": "自动备份未启用",
   "footer.backUpN": "备份 {n} 个已更改的游戏",
   "footer.allUpToDate": "全部已是最新",
+  "failure.general": "自动备份失败：{error}",
+  "failure.games": "以下游戏自动备份失败：{names}",
   "action.retry": "重试",
   "action.save": "保存",
   "action.discard": "放弃更改",

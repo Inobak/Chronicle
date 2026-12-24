@@ -8,6 +8,7 @@ mod art;
 mod autostart;
 mod cloud;
 mod discover;
+mod failure;
 mod headless;
 mod meta;
 mod providers;
@@ -25,7 +26,9 @@ use ludusavi::{
     api::{Finality, Ludusavi, parameters},
     lang::TRANSLATOR,
     path::StrictPath,
+    report::ApiGame,
     resource::{ResourceFile, config::Config, manifest::Manifest},
+    scan::OperationStepDecision,
 };
 use serde_json::{Value, json};
 
@@ -94,6 +97,16 @@ fn distinct_dirs(config: &Config) -> Vec<(String, StrictPath)> {
 
 pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
+}
+
+#[tauri::command]
+fn backup_failure() -> Option<failure::Failure> {
+    failure::current()
+}
+
+#[tauri::command]
+fn dismiss_backup_failure() {
+    failure::clear();
 }
 
 #[tauri::command]
@@ -182,6 +195,11 @@ async fn back_up(state: tauri::State<'_, AppState>, games: Vec<String>) -> CmdRe
                 ..Default::default()
             })
             .map_err(api_err)?;
+        // What was just saved by hand is no longer in failure.
+        failure::solve(output.games.iter().filter_map(|(name, game)| match game {
+            ApiGame::Operative { decision: OperationStepDecision::Processed, failed: false, .. } => Some(name),
+            _ => None,
+        }));
         serde_json::to_value(output).map_err(err)
     })
     .await
@@ -282,6 +300,8 @@ fn main() -> std::process::ExitCode {
         .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             get_config,
+            backup_failure,
+            dismiss_backup_failure,
             list_backups,
             scan,
             back_up,

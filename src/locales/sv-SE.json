@@ -26,6 +26,8 @@
   "footer.inactive": "Automatisk säkerhetskopiering inaktiv",
   "footer.backUpN": "Säkerhetskopiera 1 ändrat|Säkerhetskopiera {n} ändrade",
   "footer.allUpToDate": "Allt är aktuellt",
+  "failure.general": "Automatisk säkerhetskopiering misslyckades: {error}",
+  "failure.games": "Automatisk säkerhetskopiering misslyckades för: {names}",
   "action.retry": "Försök igen",
   "action.save": "Spara",
   "action.discard": "Ignorera ändringar",

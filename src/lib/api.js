@@ -4,6 +4,8 @@ import { i18n } from "./i18n.svelte.js";
 export const api = {
   config: () => invoke("get_config"),
   listBackups: () => invoke("list_backups"),
+  backupFailure: () => invoke("backup_failure"),
+  dismissBackupFailure: () => invoke("dismiss_backup_failure"),
   scan: (games = null) => invoke("scan", { games }),
   backUp: (games) => invoke("back_up", { games }),
   restore: (game, dir, backup, preview) => invoke("restore", { game, dir, backup, preview }),

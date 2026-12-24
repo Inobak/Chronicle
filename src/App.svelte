@@ -22,6 +22,8 @@
   let meta = $state({});
   let scanning = $state(false);
   let error = $state(null);
+  /** What the automatic backup could not do, until a later backup succeeds. */
+  let failure = $state(null);
   let view = $state("games"); // games | settings | custom
   let settingsSection = $state("general");
   let customFocus = $state(null);
@@ -167,8 +169,18 @@
     checkTouched();
   }
 
+  async function loadFailure() {
+    failure = await api.backupFailure().catch(() => null);
+  }
+
+  async function dismissFailure() {
+    await api.dismissBackupFailure();
+    failure = null;
+  }
+
   function tick() {
     now = new Date();
+    loadFailure();
     if (cfg?.timer?.enabled && (!nextRun || nextRun < now)) refreshTimer().catch(() => {});
   }
 
@@ -258,6 +270,7 @@
       await loadBackups();
       now = new Date();
       busy = null; // the backup is done: do not show it as running during the rescan
+      await loadFailure();
       await rescan(names);
     } catch (e) {
       notify(String(e), "warn");
@@ -380,11 +393,13 @@
 
   onMount(() => {
     refresh();
+    loadFailure();
     api.uiSettings().then((u) => u?.theme && applyTheme(u.theme)).catch(() => {});
     const unlisten = listen("tray-backup", trayBackup);
     const unwatch = [
       listen("saves-changed", ({ payload }) => { payload.forEach((x) => touched.add(x)); checkTouched(); }),
-      listen("game-backed-up", ({ payload }) => onBackedUp(payload)),
+      listen("game-backed-up", ({ payload }) => { onBackedUp(payload); loadFailure(); }),
+      listen("backup-failed", loadFailure),
     ];
     const timer = setInterval(tick, 30000);
     return () => {
@@ -508,6 +523,13 @@
   <main>
     {#if error}
       <div class="error-banner"><Icon name="warn" /> {error} <button class="btn btn-ghost btn-small" onclick={refresh}>{t("action.retry")}</button></div>
+    {/if}
+    {#if failure}
+      <div class="error-banner" role="alert">
+        <Icon name="warn" />
+        {failure.message ? t("failure.general", { error: failure.message }) : t("failure.games", { names: failure.games.join(", ") })}
+        <button class="btn btn-ghost btn-small" onclick={dismissFailure}>{t("action.close")}</button>
+      </div>
     {/if}
     {#if view === "settings" && draft}
       <Settings bind:config={draft} {cfg} {games} bind:section={settingsSection} onCloudChanged={loadConfig} onSchedule={(timer) => (cfg = { ...cfg, timer })} onOpenCustom={(name) => (typeof name === "string" ? customize(name) : open("custom"))} {notify} />

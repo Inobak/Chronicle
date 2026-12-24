@@ -26,6 +26,8 @@
   "footer.inactive": "自動バックアップは停止中",
   "footer.backUpN": "変更された {n} 本をバックアップ",
   "footer.allUpToDate": "すべて最新です",
+  "failure.general": "自動バックアップに失敗しました: {error}",
+  "failure.games": "次のゲームの自動バックアップに失敗しました: {names}",
   "action.retry": "再試行",
   "action.save": "保存",
   "action.discard": "変更を破棄",

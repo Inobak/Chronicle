@@ -26,6 +26,8 @@
   "footer.inactive": "Otomatik yedekleme etkin değil",
   "footer.backUpN": "Değişen 1 oyunu yedekle|Değişen {n} oyunu yedekle",
   "footer.allUpToDate": "Her şey güncel",
+  "failure.general": "Otomatik yedekleme başarısız: {error}",
+  "failure.games": "Şu oyunlar için otomatik yedekleme başarısız: {names}",
   "action.retry": "Yeniden dene",
   "action.save": "Kaydet",
   "action.discard": "Değişiklikleri at",

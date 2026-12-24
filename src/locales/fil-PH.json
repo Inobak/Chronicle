@@ -26,6 +26,8 @@
   "footer.inactive": "Hindi aktibo ang awtomatikong backup",
   "footer.backUpN": "I-back up ang {n} nagbagong laro",
   "footer.allUpToDate": "Napapanahon ang lahat",
+  "failure.general": "Nabigo ang awtomatikong backup: {error}",
+  "failure.games": "Nabigo ang awtomatikong backup para sa: {names}",
   "action.retry": "Subukan muli",
   "action.save": "I-save",
   "action.discard": "Itapon ang mga pagbabago",

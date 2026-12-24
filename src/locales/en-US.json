@@ -26,6 +26,8 @@
   "footer.inactive": "Automatic backup inactive",
   "footer.backUpN": "Back up 1 changed|Back up {n} changed",
   "footer.allUpToDate": "Everything is up to date",
+  "failure.general": "Automatic backup failed: {error}",
+  "failure.games": "Automatic backup failed for: {names}",
   "action.retry": "Retry",
   "action.save": "Save",
   "action.discard": "Discard changes",
